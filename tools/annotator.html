@@ -28,7 +28,8 @@ kbd { font: 600 11px/1 var(--mono); padding: 3px 6px 2px; min-width: 20px; displ
 .topbar { display: flex; align-items: center; gap: 14px; height: 54px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .14em; font-size: 12.5px; white-space: nowrap; }
 .brand span { color: var(--muted); font-weight: 500; letter-spacing: .02em; font-size: 13px; }
-.fileinfo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.fileinfo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.fileinfo span { flex: none; }
 .fileinfo b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34ch; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .pill.ok { color: var(--ok); border-color: rgba(144,237,184,.35); }
@@ -79,7 +80,7 @@ body.dragging .stage { outline: 2px solid var(--scan); outline-offset: -2px; }
 .tbtn { height: 30px; min-width: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel-2); display: inline-grid; place-items: center; }
 .tbtn:hover { background: var(--hover); }
 .tbtn.play { width: 40px; background: #e6ebf2; color: #0a0d12; border-color: #e6ebf2; }
-.clock { display: flex; align-items: baseline; gap: 10px; min-width: 250px; }
+.clock { display: flex; align-items: baseline; gap: 10px; min-width: 220px; }
 .clock .ms { font: 650 28px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .clock .unit { color: var(--muted); font-size: 13px; font-weight: 600; margin-left: -6px; }
 .clock .sub { color: var(--muted); font: 12px var(--mono); }
@@ -107,6 +108,7 @@ body.dragging .stage { outline: 2px solid var(--scan); outline-offset: -2px; }
 .tl-wrap { position: relative; }
 .tl-ruler { position: relative; height: 16px; margin-top: 3px; font: 10.5px var(--mono); color: var(--faint); }
 .tl-ruler span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.tl-ruler span:first-child { transform: none; }
 .tl-legend { display: flex; gap: 14px; margin-top: 2px; color: var(--muted); font-size: 11.5px; flex-wrap: wrap; }
 .tl-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
 
@@ -229,17 +231,24 @@ body.dragging .stage { outline: 2px solid var(--scan); outline-offset: -2px; }
 .help-grid dl { margin: 0; display: grid; grid-template-columns: 128px 1fr; gap: 6px 10px; align-items: center; }
 .help-grid dt { display: flex; gap: 3px; flex-wrap: wrap; }
 .help-grid dd { margin: 0; color: #c9d1dc; }
-.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 30; pointer-events: none; }
+.toasts { position: fixed; right: 452px; top: 112px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; z-index: 30; pointer-events: none; }
 .toast { background: var(--raise); border: 1px solid var(--line-2); border-left: 3px solid var(--muted); padding: 8px 14px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 12.5px; max-width: 640px; animation: tin .16s ease-out; }
 .toast.ok { border-left-color: var(--ok); } .toast.warn { border-left-color: var(--warn); } .toast.error { border-left-color: var(--wrong); }
 @keyframes tin { from { opacity: 0; transform: translateY(6px); } }
 
+@media (max-width: 1400px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 390px; }
+  .toasts { right: 420px; }
+  .fi-extra { display: none; }
+  .transport { gap: 10px; }
+}
 @media (max-width: 1100px) {
   body { overflow: auto; }
   .layout { grid-template-columns: 1fr; }
   .stage { min-height: 52vh; }
   .side { min-height: 70vh; }
   .fileinfo b { max-width: 18ch; }
+  .toasts { right: 16px; }
 }
 </style>
 </head>
@@ -308,7 +317,7 @@ body.dragging .stage { outline: 2px solid var(--scan); outline-offset: -2px; }
       <div class="seg" id="speeds">
         <button data-speed="0.25">0.25×</button><button data-speed="0.5">0.5×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button>
       </div>
-      <label class="field-inline">Frame step <input id="frameStep" type="number" min="1" max="1000" step="1" value="33"> ms</label>
+      <label class="field-inline" title="Frame step: the usual step_ms in timing.csv">Step <input id="frameStep" type="number" min="1" max="1000" step="1" value="33"> ms</label>
     </div>
 
     <div class="card timeline">
@@ -548,14 +557,18 @@ async function hashBlob(file, subtleLimit, onProgress) {
   const size = file.size;
   const subtle = self.crypto && self.crypto.subtle;
   if (subtle && size <= subtleLimit) {
-    const all = new Uint8Array(size);
-    for (let off = 0; off < size; off += CHUNK) {
-      all.set(new Uint8Array(await file.slice(off, off + CHUNK).arrayBuffer()), off);
-      onProgress(0.9 * Math.min(1, (off + CHUNK) / size));
+    try {
+      const all = new Uint8Array(size);
+      for (let off = 0; off < size; off += CHUNK) {
+        all.set(new Uint8Array(await file.slice(off, off + CHUNK).arrayBuffer()), off);
+        onProgress(0.9 * Math.min(1, (off + CHUNK) / size));
+      }
+      const digest = await subtle.digest('SHA-256', all);
+      onProgress(1);
+      return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('');
+    } catch {
+      // WebCrypto unavailable here (for example an insecure context): stream in JavaScript instead.
     }
-    const digest = await subtle.digest('SHA-256', all);
-    onProgress(1);
-    return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('');
   }
   const h = createSha256();
   for (let off = 0; off < size; off += CHUNK) {
@@ -617,7 +630,7 @@ const state = {
   frameStep: 33,
   hash: { status: 'idle', progress: 0, hex: '' },
   presented: null, fresh: false, origin: 0, originPending: false, rvfcGen: 0,
-  saveBlocked: false, savedAt: null,
+  saveBlocked: false, savedAt: null, saveFailed: false,
 };
 const history = [];
 const future = [];
@@ -673,7 +686,9 @@ function startRvfc() {
       state.originPending = false;
       if (video.currentTime < 0.001 && meta.mediaTime > 0 && meta.mediaTime < 1) state.origin = meta.mediaTime;
     }
-    if (!video.seeking) { state.presented = meta.mediaTime; state.fresh = true; }
+    // Chrome can run this before the async 'seeking' event, so every presented frame is accepted.
+    state.presented = meta.mediaTime;
+    state.fresh = true;
     video.requestVideoFrameCallback(cb);
   };
   video.requestVideoFrameCallback(cb);
@@ -779,7 +794,8 @@ function saveNow() {
     state.savedAt = new Date();
   } catch (err) {
     state.savedAt = null;
-    toast('Autosave failed: ' + err.message, 'error');
+    if (!state.saveFailed) toast('Autosave is unavailable in this browser: ' + err.message + '. Export regularly.', 'error', 7000);
+    state.saveFailed = true;
   }
   renderPills();
 }
@@ -845,7 +861,7 @@ function loadVideo(file) {
 }
 
 video.addEventListener('loadedmetadata', () => {
-  video.currentTime = 0;
+  seekTime(0);
   renderAll();
 });
 video.addEventListener('error', () => {
@@ -853,7 +869,11 @@ video.addEventListener('error', () => {
   $('#drop').hidden = false;
   toast('This browser cannot decode the file. Try Safari for HEVC .mov, or an H.264 MP4 copy for annotation only.', 'error', 8000);
 });
-video.addEventListener('seeking', () => { state.fresh = false; });
+// A seek inside the frame already on screen presents no new frame, so no callback arrives.
+video.addEventListener('seeked', () => setTimeout(() => {
+  const p = state.presented, t = video.currentTime;
+  if (!state.fresh && p != null && video.paused && t >= p && t - p < state.frameStep / 1000) state.fresh = true;
+}, 120));
 video.addEventListener('play', renderPlay);
 video.addEventListener('pause', renderPlay);
 video.addEventListener('ratechange', () => setSpeedUI());
@@ -861,6 +881,7 @@ function setSpeedUI() { $$('#speeds button').forEach((b) => b.classList.toggle('
 
 let hashWorker = null;
 let hashToken = 0;
+let workerUrl = null;
 function startHash(file) {
   const token = ++hashToken;
   if (hashWorker) { hashWorker.terminate(); hashWorker = null; }
@@ -880,7 +901,8 @@ function startHash(file) {
   };
   const fallback = () => hashBlob(file, SUBTLE_LIMIT, progress).then(done, (e) => fail(String(e.message || e)));
   try {
-    const w = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })));
+    workerUrl = workerUrl || URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+    const w = new Worker(workerUrl);
     hashWorker = w;
     w.onmessage = (e) => {
       if (e.data.progress != null) progress(e.data.progress);
@@ -1299,8 +1321,8 @@ function renderFileInfo() {
   const f = state.file;
   $('#fileInfo').innerHTML = f
     ? `<b title="${esc(f.name)}">${esc(f.name)}</b><span>${fmtSize(f.size)}</span>` +
-      (ready() ? `<span class="mono">${fmtClock(durationMs())}</span><span class="mono">${video.videoWidth}×${video.videoHeight}</span>` : '') +
-      (state.origin ? `<span class="mono" title="First frame presentation time, subtracted from every timestamp">origin +${Math.round(state.origin * 1000)} ms</span>` : '')
+      (ready() ? `<span class="mono">${fmtClock(durationMs())}</span><span class="mono fi-extra">${video.videoWidth}×${video.videoHeight}</span>` : '') +
+      (state.origin ? `<span class="mono fi-extra" title="First frame presentation time, subtracted from every timestamp">origin +${Math.round(state.origin * 1000)} ms</span>` : '')
     : '<span>No recording loaded</span>';
 }
 function renderPills() {
@@ -1627,9 +1649,9 @@ document.addEventListener('keydown', (e) => {
     if (k === 'p') startDraft('event', 'place');
     else if (k === 'r') startDraft('event', 'remove');
     else if (k === 's') startDraft('scan');
-    else if (k === 't' && sel) act('cycle', sel.list, sel.id);
-    else if (k === 'm' && sel) act('retime', sel.list, sel.id);
-    else if ((k === 'Delete' || k === 'Backspace') && sel) act('delete', sel.list, sel.id);
+    else if (k === 't' && sel && !state.draft) act('cycle', sel.list, sel.id);
+    else if (k === 'm' && sel && !state.draft) act('retime', sel.list, sel.id);
+    else if ((k === 'Delete' || k === 'Backspace') && sel && !state.draft) act('delete', sel.list, sel.id);
     else handled = false;
   }
   if (handled) e.preventDefault();

@@ -465,15 +465,12 @@ class Choreo:
         self.held = None
         if bag in self.look.zones:
             self.inside[uid] = bag
-            self.truth.append(
-                {
-                    "kind": "place",
-                    "ms": self.ms,
-                    "sku": it["sku"],
-                    "bag": bag,
-                    "target": it["target"],
-                }
-            )
+            event = {"kind": "place", "ms": self.ms, "sku": it["sku"], "bag": bag}
+            event["target"] = it["target"]
+            if occlude:
+                # The release happened behind the occluder: a camera cannot establish it.
+                event.update(observable=False, note="transfer and release hidden by occluder")
+            self.truth.append(event)
         if occlude:
             self.occluder = (dest[0] - 95, dest[1] - 80, dest[0] + 95, dest[1] + 70)
             self.wait(0.3)
@@ -795,3 +792,42 @@ def export_yolo(out, n_train=3000, n_val=400, seed=0):
         f"seed={seed}. Not captured footage.\n"
     )
     return counts
+
+
+# ---------------------------------------------------------------------------------------------
+# Evaluation dataset
+
+
+def _clip_job(args):
+    out, name, seed = args
+    return make_clip(Path(out) / f"{name}-s{seed}", name, seed)
+
+
+def build_dataset(out, seeds_by_split, scenarios=None, workers=8):
+    """Scripted clips for every scenario and seed, with a manifest recording each clip's split.
+
+    Splits are by whole clip and by seed (one seed = one simulated session): no test clip
+    shares a seed with a development clip.
+    """
+    from multiprocessing import Pool
+
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=False)
+    scenarios = list(scenarios or SCENARIOS)
+    jobs, split_of = [], {}
+    for split, seeds in seeds_by_split.items():
+        for seed in seeds:
+            for name in scenarios:
+                jobs.append((str(out), name, seed))
+                split_of[f"{name}-s{seed}"] = split
+    with Pool(workers) as pool:
+        clips = pool.map(_clip_job, jobs)
+    manifest = {
+        "provenance": SIMULATED,
+        "generator": "checkmate.synth",
+        "note": "Procedurally rendered scenes with scripted events. Not captured footage.",
+        "splits": {k: sorted(v) for k, v in seeds_by_split.items()},
+        "clips": [{**c, "split": split_of[c["clip"]]} for c in clips],
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    return manifest

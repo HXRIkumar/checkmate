@@ -87,8 +87,59 @@ def main():
         default=[],
         help="Development run to check against holdout",
     )
+    p = sub.add_parser(
+        "analyse", help="Learned pipeline: detector, ByteTrack, scan binding, ledger"
+    )
+    p.add_argument("plan", type=Path)
+    p.add_argument("source", type=Path)
+    p.add_argument("--out", type=Path, required=True, help="New private run folder")
+    p.add_argument("--config", type=Path, help="TOML settings (default: built-in defaults)")
+    p.add_argument("--boxes", type=Path, help="Simulated ground-truth boxes (oracle only)")
+    p = sub.add_parser("evaluate", help="Score every method on a folder of labelled clips")
+    p.add_argument("dataset", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--split", help="Only clips of this split (from manifest.json or plan.json)")
+    p.add_argument("--config", type=Path)
+    p.add_argument(
+        "--methods",
+        default="scan-only,spatial,appearance,learned",
+        help="Comma list from scan-only, spatial, appearance, learned, oracle",
+    )
+    p = sub.add_parser("synth", help="Render SIMULATED scripted clips with ground truth")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--dev-seeds", type=int, nargs="*", default=[100])
+    p.add_argument("--test-seeds", type=int, nargs="*", default=[200, 201])
+    p.add_argument("--scenarios", nargs="*")
     args = parser.parse_args()
     try:
+        if args.command == "analyse":
+            from .config import load
+            from .pipeline import analyse
+
+            report, decided = analyse(
+                args.plan, args.source, args.out, load(args.config), args.boxes
+            )
+            show(report)
+            for d in decided["decisions"]:
+                print(f"{d['state']:<26} {d['unit']:<8} {d['sku']:<6} {d['reason']}")
+            return
+        if args.command == "evaluate":
+            from .evaluate import evaluate
+
+            result = evaluate(
+                args.dataset, args.out, tuple(args.methods.split(",")), args.split, args.config
+            )
+            print((args.out / "REPORT.md").read_text())
+            print(f"Wrote {args.out}/summary.json ({result['provenance']})")
+            return
+        if args.command == "synth":
+            from .synth import build_dataset
+
+            manifest = build_dataset(
+                args.out, {"dev": args.dev_seeds, "test": args.test_seeds}, args.scenarios
+            )
+            print(f"Rendered {len(manifest['clips'])} SIMULATED clips into {args.out}")
+            return
         if args.command == "prepare":
             from .prepare import prepare
 

@@ -87,7 +87,11 @@ class Binder:
 
     def step(self, ms, frame, tracks, scans=()):
         cfg = self.cfg
-        packages = {t.track_id: t for t in tracks if t.cls == PACKAGE}
+        packages = {
+            t.track_id: t
+            for t in tracks
+            if t.cls == PACKAGE and min(t.box[2] - t.box[0], t.box[3] - t.box[1]) > 1e-4
+        }
         hands = [t.box for t in tracks if t.cls == HAND and t.matched]
         live = set(packages)
         for tid in [t for t in self.owner if t not in live]:
