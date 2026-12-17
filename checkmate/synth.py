@@ -28,6 +28,8 @@ GLOVES = [(200, 120, 40), (40, 40, 40), (235, 235, 235), (60, 160, 230)]
 WORDS = ["CRISP", "OAT", "MINT", "LIME", "CHOCO", "TEA", "RICE", "SOAP", "BEAN", "NUTS", "MILK"]
 HAND_ID = 255
 SIMULATED = "SIMULATED"
+IGNORE = -1  # "don't care" region in ground-truth boxes (COCO-style ignore)
+WATERMARK = (0.86, 0.93, 1.0, 1.0)  # where make_clip burns in the SIMULATED disclosure
 
 
 def _ease(a):
@@ -654,6 +656,8 @@ def make_clip(out, name, seed, fps=FPS, split="fixture"):
             vf = av.VideoFrame.from_ndarray(frame, format="bgr24")
             vf.pts = ms
             movie.mux(stream.encode(vf))
+            # The burned-in disclosure is not an object: mark it "don't care" for detection metrics.
+            objects.append({"cls": IGNORE, "box": list(WATERMARK), "note": "disclosure overlay"})
             boxes.write(json.dumps({"ms": ms, "objects": objects}, separators=(",", ":")) + "\n")
         movie.mux(stream.encode())
     from .run import digest

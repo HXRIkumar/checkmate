@@ -148,6 +148,8 @@ class OracleDetector:
         for ms in times:
             dets = []
             for o in self.frames.get(ms, []):
+                if o["cls"] < 0:  # "don't care" regions are not objects
+                    continue
                 if (
                     o["cls"] == PACKAGE and o["vis"] < self.min_vis
                 ) or self.rng.random() < self.drop:

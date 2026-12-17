@@ -238,6 +238,47 @@ class VerdictTest(unittest.TestCase):
 
 
 class StatsTest(unittest.TestCase):
+    def test_tracking_metrics_on_a_hand_computed_identity_switch(self):
+        import gzip
+        import json
+
+        from checkmate.evaluate import perception_metrics
+
+        box = [0.1, 0.1, 0.3, 0.3]
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            with (
+                gzip.open(run / "boxes.jsonl.gz", "wt") as gt,
+                gzip.open(run / "tracks.jsonl.gz", "wt") as tr,
+            ):
+                for i in range(4):
+                    gt.write(
+                        json.dumps(
+                            {
+                                "ms": i * 33,
+                                "objects": [{"cls": 0, "uid": "u1", "box": box, "vis": 1.0}],
+                            }
+                        )
+                        + "\n"
+                    )
+                    tid = 1 if i < 2 else 2  # the tracker switches identity half way
+                    tr.write(
+                        json.dumps(
+                            {
+                                "ms": i * 33,
+                                "dets": [[*box, 0.9, 0], [0.6, 0.6, 0.7, 0.7, 0.8, 1]],
+                                "tracks": [[tid, *box, 0, 1]],
+                            }
+                        )
+                        + "\n"
+                    )
+            m = perception_metrics(run, run / "boxes.jsonl.gz")
+        t = m["tracking"]
+        self.assertEqual((t["tp"], t["fp"], t["fn"], t["idsw"]), (4, 0, 0, 1))
+        self.assertEqual(t["idtp"], 2)  # best global identity mapping covers 2 of 4 frames
+        self.assertEqual(m["detection"]["package"], {"tp": 4, "fp": 0, "fn": 0})
+        self.assertEqual(m["detection"]["hand"], {"tp": 0, "fp": 4, "fn": 0})
+
     def test_wilson_interval(self):
         w = wilson(8, 10)
         self.assertEqual(w["rate"], 0.8)

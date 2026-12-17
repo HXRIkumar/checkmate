@@ -110,6 +110,14 @@ def _iou(a, b):
     return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
 
 
+def _inside(box, region):
+    """Fraction of a box's area that lies inside a region."""
+    x, y, r, b = box
+    u, v, s, t = region
+    inter = max(0, min(r, s) - max(x, u)) * max(0, min(b, t) - max(y, v))
+    return inter / max(1e-9, (r - x) * (b - y))
+
+
 def perception_metrics(run, boxes, min_vis=0.35, iou=0.5, det_conf=0.5):
     """Detection P/R per class (boxes >= det_conf) and CLEAR-MOT / IDF1 for packages."""
     gt = _gt(boxes)
@@ -130,6 +138,9 @@ def perception_metrics(run, boxes, min_vis=0.35, iou=0.5, det_conf=0.5):
                 if ignore and p:  # boxes on heavily occluded packets are neither TP nor FP
                     keep = _iou(p, ignore).max(axis=1) < iou
                     p = [b for b, k in zip(p, keep, strict=True) if k]
+                regions = [o["box"] for o in objects if o["cls"] < 0]
+                if regions and p:  # "don't care" regions (e.g. a burned-in disclosure overlay)
+                    p = [b for b in p if max(_inside(b, r) for r in regions) < 0.5]
                 tp = 0
                 if g and p:
                     m = _iou(g, p)
@@ -140,6 +151,9 @@ def perception_metrics(run, boxes, min_vis=0.35, iou=0.5, det_conf=0.5):
                 det[(cls, "fn")] += len(g) - tp
             g = [(o["uid"], o["box"]) for o in objects if o["cls"] == 0 and o["vis"] >= min_vis]
             p = [(t[0], t[1:5]) for t in row["tracks"] if t[5] == 0 and t[6]]
+            regions = [o["box"] for o in objects if o["cls"] < 0]
+            if regions:
+                p = [(i, b) for i, b in p if max(_inside(b, r) for r in regions) < 0.5]
             mot["gt"] += len(g)
             matched = {}
             if g and p:
