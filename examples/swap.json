@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "clip": "swap-01",
+  "session": "simulated-01",
+  "split": "fixture",
+  "order_source": "simulated",
+  "scan_source": "simulated",
+  "orders": {
+    "A": [
+      "lime"
+    ],
+    "B": [
+      "mint"
+    ]
+  },
+  "zones": {
+    "A": [
+      0.04,
+      0.06,
+      0.46,
+      0.62
+    ],
+    "B": [
+      0.54,
+      0.06,
+      0.96,
+      0.62
+    ]
+  },
+  "pad": [
+    0.33,
+    0.65,
+    0.67,
+    0.98
+  ],
+  "scans": [
+    {
+      "ms": 0,
+      "unit": "u1",
+      "sku": "lime",
+      "target": "A"
+    },
+    {
+      "ms": 1200,
+      "unit": "u2",
+      "sku": "mint",
+      "target": "B"
+    }
+  ]
+}

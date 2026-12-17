@@ -1,0 +1,51 @@
+{
+  "clip": "swap-01",
+  "session": "simulated-01",
+  "source_sha256": "2daf179994b2c97a73e333d6238ed2fb6bb03739b0d6574e87cee0950b742c10",
+  "label_source": "simulated",
+  "clean_orders": [],
+  "events": [
+    {
+      "kind": "place",
+      "ms": 300,
+      "sku": "lime",
+      "bag": "B",
+      "target": "A"
+    },
+    {
+      "kind": "place",
+      "ms": 1600,
+      "sku": "mint",
+      "bag": "A",
+      "target": "B"
+    },
+    {
+      "kind": "remove",
+      "ms": 2700,
+      "sku": "lime",
+      "bag": "B",
+      "target": "A"
+    },
+    {
+      "kind": "place",
+      "ms": 3100,
+      "sku": "lime",
+      "bag": "A",
+      "target": "A"
+    },
+    {
+      "kind": "remove",
+      "ms": 4000,
+      "sku": "mint",
+      "bag": "A",
+      "target": "B"
+    },
+    {
+      "kind": "place",
+      "ms": 4500,
+      "sku": "mint",
+      "bag": "B",
+      "target": "B"
+    }
+  ]
+}
