@@ -1,0 +1,36 @@
+# CHECKMATE learned pipeline: video -> detector -> ByteTrack -> scan binding -> ledger -> alerts.
+# Every value here is copied into each run's report so a result can be traced to its settings.
+
+[video]
+max_width = 960          # decode width; analysis keeps the presentation clock in integer ms
+
+[detector]
+kind = "onnx"            # "onnx" (learned YOLO export) or "oracle" (ground-truth boxes, ablation only)
+model = "models/checkmate-yolo11n.onnx"
+providers = ["CPUExecutionProvider"]   # e.g. ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+input = [384, 640]       # network input height, width (letterboxed)
+conf = 0.1               # equal to tracker.low: ByteTrack uses low-score boxes in stage two
+nms_iou = 0.6
+batch = 1                # >1 trades latency for offline throughput
+threads = 4
+
+[tracker]                # ByteTrack (Zhang et al. 2022) on millisecond timestamps
+high = 0.5
+low = 0.1
+new_track = 0.6
+match_iou = 0.2
+second_iou = 0.5
+max_lost_ms = 1000
+min_hits = 2
+
+[binding]
+scan_window_ms = 1500    # how long after a scan an isolated packet may still be bound
+pad_overlap = 0.9        # fraction of the packet box inside the scan area
+hand_clear = 0.06        # hand-box coverage of a packet above which release is "not clear"
+min_score = 0.45         # weaker matched boxes count as weak identity evidence
+rebind_similarity = 0.80 # appearance similarity needed to re-link a lost unit to a new track
+rebind_radius = 0.12     # normalized distance from the unit's last observed centre
+verify_similarity = 0.5  # appearance check after two packets overlapped (ID-swap guard)
+
+[alerts]
+sinks = ["console", "jsonl"]

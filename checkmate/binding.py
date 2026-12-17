@@ -1,0 +1,265 @@
+"""Scan-to-packet association: turns anonymous package tracks into the ledger's per-unit evidence.
+
+Rules (deliberately conservative; the ledger downstream is stricter still):
+  * A scan binds to a packet only if exactly one confirmed, detected package lies inside the scan
+    area with no hand on it, within `scan_window_ms`. Otherwise the scan stays unassociated and
+    is reported, never guessed.
+  * A bound unit is observed only while its track is matched to a detection this frame. A coasting
+    (predicted) box is never evidence. A hand covering the packet means release is not clear.
+  * After a track is lost, a unit may be re-linked to a new track only when that pairing is
+    mutually unique, spatially plausible and similar in appearance to the scan-time crop.
+  * A packet that settles inside a bag with no scan behind it raises a persistent check.
+"""
+
+from collections import deque
+from dataclasses import dataclass, field
+from itertools import combinations
+from math import dist
+
+import cv2
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from .ledger import BAGS, DWELL_MS, STILL_RADIUS, Issue, Observation, overlap
+from .schema import HAND, PACKAGE
+
+GRACE_MS = 300
+
+
+def signature(frame, box):
+    """Hue-saturation histogram of a packet crop (illumination-tolerant colour layout)."""
+    h, w = frame.shape[:2]
+    # Use the central part of the box: rotated packets leave background in the box corners.
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    hw, hh = (box[2] - box[0]) * 0.32, (box[3] - box[1]) * 0.32
+    x, y, r, b = (round(v) for v in ((cx - hw) * w, (cy - hh) * h, (cx + hw) * w, (cy + hh) * h))
+    crop = frame[max(0, y) : max(y + 1, b), max(0, x) : max(x + 1, r)]
+    if crop.size < 48:
+        return None
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1], None, [18, 8], [0, 180, 0, 256])
+    return cv2.normalize(hist, None).flatten()
+
+
+def similarity(a, b):
+    if a is None or b is None:
+        return 0.0
+    return float(cv2.compareHist(a, b, cv2.HISTCMP_CORREL))
+
+
+def coverage(hand, box):
+    """Fraction of the packet box covered by the hand box."""
+    x, y, r, b = box
+    u, v, s, t = hand
+    inter = max(0, min(r, s) - max(x, u)) * max(0, min(b, t) - max(y, v))
+    return inter / max(1e-9, (r - x) * (b - y))
+
+
+@dataclass
+class Unit:
+    unit: str
+    scan_ms: int
+    track: int | None = None
+    bound_ms: int | None = None
+    sig: np.ndarray | None = field(default=None, repr=False)
+    last: tuple | None = None
+    last_ms: int | None = None
+    failed: bool = False
+    crossed: bool = False
+    trail: deque = field(default_factory=deque, repr=False)
+
+
+class Binder:
+    def __init__(self, zones, pad, cfg):
+        self.zones, self.pad, self.cfg = {k: tuple(v) for k, v in zones.items()}, tuple(pad), cfg
+        self.units = {}
+        self.owner = {}
+        self.unbound_seen = {}
+        self.settled = {}
+        self.reported = set()
+        self.log = []
+
+    def _note(self, ms, kind, unit=None, track=None, **extra):
+        self.log.append({"ms": ms, "kind": kind, "unit": unit, "track": track, **extra})
+
+    def _on_pad(self, t):
+        return overlap(t.box, self.pad) >= self.cfg.pad_overlap
+
+    def step(self, ms, frame, tracks, scans=()):
+        cfg = self.cfg
+        packages = {t.track_id: t for t in tracks if t.cls == PACKAGE}
+        hands = [t.box for t in tracks if t.cls == HAND and t.matched]
+        live = set(packages)
+        for tid in [t for t in self.owner if t not in live]:
+            unit = self.units[self.owner.pop(tid)]
+            unit.track = None
+            self._note(ms, "track_lost", unit.unit, tid)
+        for scan in scans:
+            if scan.unit not in self.units:
+                self.units[scan.unit] = Unit(scan.unit, ms)
+        issues = []
+        waiting = [u for u in self.units.values() if u.bound_ms is None and not u.failed]
+        candidates = [
+            t
+            for tid, t in packages.items()
+            if tid not in self.owner
+            and t.matched
+            and self._on_pad(t)
+            and all(coverage(h, t.box) < cfg.hand_clear for h in hands)
+        ]
+        if len(waiting) == 1 and len(candidates) == 1:
+            unit, t = waiting[0], candidates[0]
+            unit.track, unit.bound_ms, unit.last, unit.last_ms = t.track_id, ms, t.center, ms
+            unit.sig = signature(frame, t.box)
+            self.owner[t.track_id] = unit.unit
+            self._note(ms, "bind", unit.unit, t.track_id, box=list(t.box))
+        for unit in waiting:
+            if unit.bound_ms is None and ms - unit.scan_ms > cfg.scan_window_ms:
+                unit.failed = True
+                reason = (
+                    "several packets on the scan area"
+                    if len(candidates) > 1
+                    else ("no isolated packet on the scan area")
+                )
+                self._note(ms, "scan_not_associated", unit.unit, reason=reason)
+        for unit in self.units.values():
+            if unit.failed:
+                issues.append(Issue(unit.unit, "scan not associated", True))
+        self._rebind(ms, frame, packages)
+        observations = []
+        seen = {name: packages[tid] for tid, name in self.owner.items() if packages[tid].matched}
+        moving = {}
+        for name, t in seen.items():
+            trail = self.units[name].trail
+            trail.append((ms, t.center))
+            while len(trail) > 2 and ms - trail[1][0] >= 100:
+                trail.popleft()
+            moving[name] = dist(t.center, trail[0][1]) > 0.008
+        hidden = set()
+        for a, b in combinations(seen, 2):
+            if overlap(seen[a].box, seen[b].box) >= 0.3 and moving[a] != moving[b]:
+                # Seen from above, a carried packet passing over a resting one occludes it.
+                # Report the resting one as not visible instead of as an ambiguous overlap.
+                hidden.add(b if moving[a] else a)
+        for name in hidden:
+            self.units[name].crossed = True
+            del seen[name]
+        seen = self._repair(ms, frame, seen)
+        for name, t in seen.items():
+            unit = self.units[name]
+            others = [o.box for n, o in seen.items() if n != name]
+            touching = any(overlap(t.box, o) >= 0.3 for o in others)
+            clear = all(coverage(h, t.box) < cfg.hand_clear for h in hands)
+            if touching or name in hidden:
+                unit.crossed = True
+            elif unit.crossed and clear:
+                # After two packets overlapped, the tracker's identities must be re-confirmed
+                # against the scan-time appearance before the unit counts as itself again.
+                score = similarity(unit.sig, signature(frame, t.box))
+                unit.crossed = score < cfg.verify_similarity
+                self._note(
+                    ms,
+                    "identity_check",
+                    name,
+                    t.track_id,
+                    similarity=round(score, 3),
+                    passed=not unit.crossed,
+                )
+            weak = t.score < cfg.min_score or (unit.crossed and not touching and clear)
+            box = tuple(float(v) for v in t.box)
+            observations.append(Observation(name, box, clear, 0.4 if weak else 1.0))
+            unit.last, unit.last_ms = t.center, ms
+        issues += self._unscanned(ms, packages)
+        return observations, issues
+
+    def _repair(self, ms, frame, seen):
+        """Undo tracker identity swaps among packets that overlapped, using appearance.
+
+        Runs once the crossed packets are apart again. The unit-to-track assignment with the
+        highest total similarity to each unit's scan-time crop replaces the tracker's choice
+        only if it is clearly better and every pairing passes the verification threshold.
+        """
+        crossed = [n for n in seen if self.units[n].crossed]
+        if len(crossed) < 2 or any(
+            overlap(seen[a].box, seen[b].box) >= 0.3 for a, b in combinations(crossed, 2)
+        ):
+            return seen
+        crops = [signature(frame, seen[n].box) for n in crossed]
+        sim = np.array([[similarity(self.units[a].sig, c) for c in crops] for a in crossed])
+        rows, cols = linear_sum_assignment(-sim)
+        gain = sim[rows, cols].sum() - np.trace(sim)
+        if gain < 0.3 or sim[rows, cols].min() < self.cfg.verify_similarity:
+            return seen
+        repaired = dict(seen)
+        for r, c in zip(rows, cols, strict=True):
+            name, track = crossed[r], seen[crossed[c]]
+            repaired[name] = track
+            self.owner[track.track_id] = name
+            self.units[name].track = track.track_id
+            self.units[name].trail.clear()
+            if r != c:
+                self._note(
+                    ms,
+                    "identity_repaired",
+                    name,
+                    track.track_id,
+                    similarity=round(float(sim[r, c]), 3),
+                )
+        return repaired
+
+    def _rebind(self, ms, frame, packages):
+        cfg = self.cfg
+        lost = [u for u in self.units.values() if u.bound_ms is not None and u.track is None]
+        if not lost:
+            return
+        fresh = [t for tid, t in packages.items() if tid not in self.owner and t.matched]
+        pairs = {}
+        for u in lost:
+            for t in fresh:
+                reach = cfg.rebind_radius + 0.0004 * min(2000, ms - (u.last_ms or ms))
+                if dist(t.center, u.last) > reach:
+                    continue
+                score = similarity(u.sig, signature(frame, t.box))
+                if score >= cfg.rebind_similarity:
+                    pairs[(u.unit, t.track_id)] = score
+        for (name, tid), score in pairs.items():
+            if sum(k[0] == name for k in pairs) == 1 and sum(k[1] == tid for k in pairs) == 1:
+                unit = self.units[name]
+                unit.track = tid
+                self.owner[tid] = name
+                self._note(ms, "rebind", name, tid, similarity=round(score, 3))
+
+    def _unscanned(self, ms, packages):
+        issues = []
+        for tid, t in packages.items():
+            if tid in self.owner or not t.matched:
+                continue
+            first = self.unbound_seen.setdefault(tid, ms)
+            for bag in BAGS:
+                zone = self.zones[bag]
+                if overlap(t.box, zone) <= 0.15:
+                    continue
+                inside = overlap(t.box, zone) > 0.98
+                old = self.settled.get(tid)
+                if inside and old and dist(t.center, old[1]) < STILL_RADIUS:
+                    since = old[0]
+                else:
+                    since = ms
+                    self.settled[tid] = (ms, t.center)
+                if inside and ms - since >= DWELL_MS + GRACE_MS:
+                    issues.append(Issue(f"scene-{bag}", f"possible unscanned item in {bag}", True))
+                    if tid not in self.reported:
+                        self.reported.add(tid)
+                        self._note(ms, "unscanned_item", track=tid, bag=bag)
+                elif ms - first >= GRACE_MS:
+                    issues.append(Issue(f"scene-{bag}", f"unexplained movement at {bag}"))
+        return issues
+
+    def summary(self):
+        return {
+            "units": {
+                u.unit: {"scan_ms": u.scan_ms, "bound_ms": u.bound_ms, "failed": u.failed}
+                for u in self.units.values()
+            },
+            "log": self.log,
+        }

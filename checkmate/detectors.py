@@ -1,0 +1,171 @@
+"""Detector adapters. All return normalized xyxy Detections; none sees labels or future frames
+except the explicitly named OracleDetector, which exists only to bound perception error in
+ablations and is refused for recorded footage."""
+
+import gzip
+import hashlib
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .schema import PACKAGE, Detection
+
+
+def letterbox(frame, size):
+    """Resize keeping aspect ratio and pad to (h, w) like Ultralytics. Returns image, scale, pad."""
+    h, w = frame.shape[:2]
+    th, tw = size
+    scale = min(th / h, tw / w)
+    nw, nh = round(w * scale), round(h * scale)
+    px, py = (tw - nw) // 2, (th - nh) // 2
+    canvas = np.full((th, tw, 3), 114, np.uint8)
+    canvas[py : py + nh, px : px + nw] = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    return canvas, scale, (px, py)
+
+
+class OnnxDetector:
+    """YOLO (Ultralytics export, raw head without NMS) through ONNX Runtime.
+
+    Output layout (B, 4 + classes, anchors): cx, cy, w, h in input pixels, then class scores.
+    """
+
+    name = "yolo-onnx"
+
+    def __init__(
+        self,
+        model,
+        providers=("CPUExecutionProvider",),
+        size=(384, 640),
+        conf=0.1,
+        nms_iou=0.6,
+        threads=4,
+    ):
+        import onnxruntime as ort
+
+        model = Path(model)
+        if not model.is_file():
+            raise ValueError(f"detector model not found: {model}. See training/README.md")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        available = ort.get_available_providers()
+        chosen = [p for p in providers if p in available] or ["CPUExecutionProvider"]
+        self.session = ort.InferenceSession(str(model), options, providers=chosen)
+        self.input = self.session.get_inputs()[0]
+        shape = self.input.shape
+        self.fixed_batch = shape[0] if isinstance(shape[0], int) else None
+        self.size, self.conf, self.nms_iou = tuple(size), conf, nms_iou
+        self.providers = self.session.get_providers()
+        self.model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
+        self.fp16 = "float16" in self.input.type
+        self.timing = {"preprocess": [], "inference": [], "postprocess": []}
+
+    def _prepare(self, frames):
+        batch, meta = [], []
+        for frame in frames:
+            image, scale, pad = letterbox(frame, self.size)
+            batch.append(image[..., ::-1].transpose(2, 0, 1))
+            meta.append((scale, pad, frame.shape[1], frame.shape[0]))
+        x = np.ascontiguousarray(np.stack(batch), dtype=np.float32) / 255.0
+        return (x.astype(np.float16) if self.fp16 else x), meta
+
+    def _decode(self, pred, meta):
+        scale, (px, py), fw, fh = meta
+        pred = pred.T  # anchors x (4 + classes)
+        scores = pred[:, 4:]
+        cls = scores.argmax(axis=1)
+        best = scores[np.arange(len(cls)), cls]
+        keep = best >= self.conf
+        if not keep.any():
+            return []
+        xywh, best, cls = pred[keep, :4].astype(np.float32), best[keep], cls[keep]
+        rects = np.c_[xywh[:, :2] - xywh[:, 2:] / 2, xywh[:, 2:]]
+        idx = cv2.dnn.NMSBoxesBatched(
+            rects.tolist(), best.tolist(), cls.tolist(), self.conf, self.nms_iou
+        )
+        out = []
+        for i in np.array(idx).reshape(-1):
+            x, y, w, h = rects[i]
+            box = (
+                float(np.clip((x - px) / scale / fw, 0, 1)),
+                float(np.clip((y - py) / scale / fh, 0, 1)),
+                float(np.clip((x + w - px) / scale / fw, 0, 1)),
+                float(np.clip((y + h - py) / scale / fh, 0, 1)),
+            )
+            if box[2] - box[0] > 1e-3 and box[3] - box[1] > 1e-3:
+                out.append(Detection(box, round(float(best[i]), 4), int(cls[i])))
+        return out
+
+    def __call__(self, frames, times=None):
+        import time
+
+        t0 = time.perf_counter()
+        x, meta = self._prepare(frames)
+        t1 = time.perf_counter()
+        if self.fixed_batch and len(frames) != self.fixed_batch:
+            preds = np.concatenate(
+                [self.session.run(None, {self.input.name: x[i : i + 1]})[0] for i in range(len(x))]
+            )
+        else:
+            preds = self.session.run(None, {self.input.name: x})[0]
+        t2 = time.perf_counter()
+        results = [self._decode(p.astype(np.float32), m) for p, m in zip(preds, meta, strict=True)]
+        t3 = time.perf_counter()
+        n = len(frames)
+        self.timing["preprocess"].append((t1 - t0) * 1000 / n)
+        self.timing["inference"].append((t2 - t1) * 1000 / n)
+        self.timing["postprocess"].append((t3 - t2) * 1000 / n)
+        return results
+
+    def describe(self):
+        return {
+            "detector": self.name,
+            "providers": self.providers,
+            "model_sha256": self.model_sha256,
+            "input": list(self.size),
+            "precision": "FP16" if self.fp16 else "FP32",
+        }
+
+
+class OracleDetector:
+    """Ground-truth boxes from a simulated clip, optionally degraded. Ablation only."""
+
+    name = "oracle"
+
+    def __init__(self, boxes_path, min_vis=0.35, jitter=0.0, drop=0.0, seed=0):
+        self.frames = {}
+        with gzip.open(boxes_path, "rt") as f:
+            for row in map(json.loads, f):
+                self.frames[row["ms"]] = row["objects"]
+        self.min_vis, self.jitter, self.drop = min_vis, jitter, drop
+        self.rng = np.random.default_rng(seed)
+        self.timing = {"preprocess": [], "inference": [], "postprocess": []}
+
+    def __call__(self, frames, times):
+        out = []
+        for ms in times:
+            dets = []
+            for o in self.frames.get(ms, []):
+                if (
+                    o["cls"] == PACKAGE and o["vis"] < self.min_vis
+                ) or self.rng.random() < self.drop:
+                    continue
+                box = np.array(o["box"], float)
+                if self.jitter:
+                    size = np.r_[box[2:] - box[:2], box[2:] - box[:2]]
+                    box = box + self.rng.normal(0, self.jitter, 4) * size
+                x, y, r, b = np.clip(box, 0, 1)
+                if r > x and b > y:
+                    dets.append(Detection((x, y, r, b), 0.9, o["cls"]))
+            out.append(dets)
+        return out
+
+    def describe(self):
+        return {
+            "detector": self.name,
+            "jitter": self.jitter,
+            "drop": self.drop,
+            "warning": "ground-truth boxes: perception upper bound, not a model",
+        }

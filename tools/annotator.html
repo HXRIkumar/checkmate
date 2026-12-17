@@ -1,0 +1,1799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHECKMATE · Annotator</title>
+<style>
+:root {
+  --bg: #0a0d12; --panel: #10151c; --panel-2: #141a23; --raise: #1a212c; --hover: #1f2733;
+  --line: #212934; --line-2: #2c3644; --text: #e6ebf2; --muted: #8b96a8; --faint: #5b6677;
+  --a: #66D8F1; --b: #FFC678; --scan: #90EDB8; --place: #8EA6FF; --remove: #C69BFF;
+  --wrong: #FF6B6B; --warn: #FFB454; --ok: #90EDB8;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+kbd { font: 600 11px/1 var(--mono); padding: 3px 6px 2px; min-width: 20px; display: inline-block; text-align: center;
+  border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; background: var(--raise); color: var(--text); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Header */
+.topbar { display: flex; align-items: center; gap: 14px; height: 54px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .14em; font-size: 12.5px; white-space: nowrap; }
+.brand span { color: var(--muted); font-weight: 500; letter-spacing: .02em; font-size: 13px; }
+.fileinfo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.fileinfo b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34ch; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.pill.ok { color: var(--ok); border-color: rgba(144,237,184,.35); }
+.pill.err { color: var(--wrong); border-color: rgba(255,107,107,.4); }
+.pill.warn { color: var(--warn); border-color: rgba(255,180,84,.4); }
+.pill .bar { width: 46px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.pill .bar i { display: block; height: 100%; background: var(--scan); width: 0; }
+.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); }
+.seg button { border: 0; background: transparent; padding: 4px 11px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.seg button.on { background: var(--raise); color: var(--text); box-shadow: 0 0 0 1px var(--line-2) inset; }
+.btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: #e6ebf2; color: #0a0d12; border-color: #e6ebf2; }
+.btn.primary:hover { background: #fff; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--wrong); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+.btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--wrong); display: none; }
+.btn.has-errors .dot { display: inline-block; }
+.icon-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); display: inline-grid; place-items: center; font-weight: 700; }
+.icon-btn:hover { background: var(--hover); }
+
+.banner { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: linear-gradient(90deg, rgba(255,180,84,.11), rgba(255,180,84,.02)); border-bottom: 1px solid rgba(255,180,84,.22); color: #f3dcb8; font-size: 12.5px; flex: none; }
+.banner svg { flex: none; }
+.banner strong { color: #ffd9a0; font-weight: 600; }
+
+/* Layout */
+.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; padding: 14px; }
+.stage-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.stage { position: relative; flex: 1 1 auto; min-height: 220px; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage video { object-fit: contain; background: #000; }
+body.mode-zones .stage canvas { cursor: crosshair; }
+.stage-badge { position: absolute; top: 10px; right: 10px; padding: 4px 9px; border-radius: 6px; background: rgba(10,13,18,.78); border: 1px solid var(--line-2); font-size: 11.5px; color: var(--muted); pointer-events: none; display: none; }
+body.mode-zones .stage-badge { display: block; }
+.drop { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #121924 0%, #07090d 70%); z-index: 2; }
+.drop-inner { text-align: center; max-width: 460px; padding: 28px; border: 1.5px dashed var(--line-2); border-radius: 16px; }
+.drop-inner h2 { margin: 14px 0 6px; font-size: 18px; font-weight: 650; }
+.drop-inner p { margin: 0 0 18px; color: var(--muted); }
+.drop-inner .row-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.drop-inner small { display: block; margin-top: 16px; color: var(--faint); }
+body.dragging .stage { outline: 2px solid var(--scan); outline-offset: -2px; }
+
+/* Transport */
+.transport { display: flex; align-items: center; gap: 14px; padding: 9px 12px; flex-wrap: wrap; }
+.tgroup { display: flex; align-items: center; gap: 4px; }
+.tbtn { height: 30px; min-width: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel-2); display: inline-grid; place-items: center; }
+.tbtn:hover { background: var(--hover); }
+.tbtn.play { width: 40px; background: #e6ebf2; color: #0a0d12; border-color: #e6ebf2; }
+.clock { display: flex; align-items: baseline; gap: 10px; min-width: 250px; }
+.clock .ms { font: 650 28px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.clock .unit { color: var(--muted); font-size: 13px; font-weight: 600; margin-left: -6px; }
+.clock .sub { color: var(--muted); font: 12px var(--mono); }
+.tag { font: 600 10px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--faint); }
+.tag.exact { color: var(--ok); border-color: rgba(144,237,184,.35); }
+.spacer { flex: 1; }
+.field-inline { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.field-inline input { width: 58px; height: 28px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 7px; font-family: var(--mono); }
+
+/* Timeline */
+.timeline { padding: 10px 12px 8px; user-select: none; }
+.tl-track { position: relative; height: 46px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); cursor: pointer; overflow: hidden; }
+.tl-lane { position: absolute; left: 0; right: 0; }
+.tl-lane.scan { top: 0; height: 14px; border-bottom: 1px dashed var(--line); }
+.tl-lane.ev { top: 15px; bottom: 0; }
+.tl-progress { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(230,235,242,.035); pointer-events: none; }
+.tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.5); pointer-events: none; }
+.tick { position: absolute; width: 4px; margin-left: -2px; border-radius: 2px; }
+.tick.t-scan { top: 3px; height: 8px; background: var(--scan); }
+.tick.t-place { top: 19px; height: 22px; background: var(--place); }
+.tick.t-remove { top: 27px; height: 14px; background: var(--remove); }
+.tick.t-wrong { background: var(--wrong); box-shadow: 0 0 0 2px rgba(255,107,107,.25), 0 0 10px rgba(255,107,107,.6); width: 5px; }
+.tick.sel { outline: 2px solid #fff; outline-offset: 1px; }
+.tl-hover { position: absolute; top: -2px; transform: translate(-50%, -100%); background: var(--raise); border: 1px solid var(--line-2); padding: 2px 6px; border-radius: 5px; font: 11px var(--mono); pointer-events: none; white-space: nowrap; display: none; }
+.tl-wrap { position: relative; }
+.tl-ruler { position: relative; height: 16px; margin-top: 3px; font: 10.5px var(--mono); color: var(--faint); }
+.tl-ruler span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.tl-legend { display: flex; gap: 14px; margin-top: 2px; color: var(--muted); font-size: 11.5px; flex-wrap: wrap; }
+.tl-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+
+/* Composer */
+.composer { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 56px; flex-wrap: wrap; }
+.composer.idle { color: var(--muted); }
+.composer .hint { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+.draft-head { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; font-weight: 700; font-size: 12px; letter-spacing: .04em; }
+.draft-head.place { background: rgba(142,166,255,.14); color: var(--place); }
+.draft-head.remove { background: rgba(198,155,255,.14); color: var(--remove); }
+.draft-head.scan { background: rgba(144,237,184,.12); color: var(--scan); }
+.draft-head .mono { font-weight: 600; color: var(--text); letter-spacing: 0; }
+.step { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 8px; border-radius: 9px; border: 1px solid transparent; }
+.step > label { color: var(--faint); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-right: 2px; }
+.step.active { border-color: var(--line-2); background: var(--panel-2); }
+.step.active > label { color: var(--text); }
+.step.pending { opacity: .38; }
+.sep { color: var(--faint); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); font-weight: 600; font-size: 12.5px; }
+.chip:hover { background: var(--hover); }
+.chip kbd { padding: 2px 4px 1px; min-width: 16px; font-size: 10px; }
+.chip.on { border-color: var(--text); background: var(--raise); }
+.chip.suggest { border-color: var(--scan); }
+.chip.inbag::after { content: "in bag"; font-size: 10px; color: var(--faint); font-weight: 500; }
+.chip.c-A { color: var(--a); } .chip.c-B { color: var(--b); }
+.chip.c-extra, .chip.c-unknown { color: var(--warn); }
+.free { height: 28px; width: 150px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 8px; font-family: var(--mono); }
+.free:focus, input:focus, select:focus { outline: 2px solid rgba(144,237,184,.55); outline-offset: 0; }
+
+/* Sidebar */
+.side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); flex: none; }
+.tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 7px 6px; border-radius: 7px; font-weight: 600; font-size: 12.5px; }
+.tabs button:hover { color: var(--text); }
+.tabs button.on { background: var(--raise); color: var(--text); }
+.tabs .count { font: 600 10.5px var(--mono); color: var(--faint); margin-left: 4px; }
+.tab-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+.section-title { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.section-title + .section-title { margin-top: 18px; }
+.list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+.list-head .spacer { flex: 1; }
+.empty { color: var(--faint); padding: 18px 10px; text-align: center; border: 1px dashed var(--line-2); border-radius: 10px; line-height: 1.7; }
+
+.row { border: 1px solid var(--line); border-radius: 9px; margin-bottom: 6px; background: var(--panel-2); }
+.row.wrong { border-color: rgba(255,107,107,.45); background: linear-gradient(90deg, rgba(255,107,107,.12), rgba(255,107,107,.03)); }
+.row.sel { border-color: var(--text); }
+.r-main { display: flex; align-items: center; gap: 8px; padding: 7px 9px; cursor: pointer; min-height: 36px; }
+.r-ms { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; color: var(--text); }
+.kind { font: 700 9.5px/1 var(--sans); letter-spacing: .07em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; }
+.kind-place { background: rgba(142,166,255,.15); color: var(--place); }
+.kind-remove { background: rgba(198,155,255,.15); color: var(--remove); }
+.kind-scan { background: rgba(144,237,184,.13); color: var(--scan); }
+.r-sku { font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-bags { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); }
+.bagchip { font: 700 11px/1 var(--mono); padding: 4px 6px; border-radius: 4px; border: 1px solid currentColor; }
+.bagchip.A { color: var(--a); } .bagchip.B { color: var(--b); }
+.bagchip.extra, .bagchip.unknown { color: var(--warn); font-family: var(--sans); }
+.flag { font: 700 9.5px/1 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: #fff; background: var(--wrong); padding: 4px 6px; border-radius: 4px; }
+.unit { font: 600 11px var(--mono); color: var(--muted); }
+.editor { display: grid; grid-template-columns: 90px 1fr 1fr; gap: 8px; padding: 4px 9px 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.editor label { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.editor input, .editor select, .field input, .field select, .zone-grid input { height: 30px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 8px; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12.5px; min-width: 0; }
+.editor input[data-field="ms"], .editor input[data-field="unit"] { font-family: var(--mono); }
+.editor .wide { grid-column: span 2; }
+.ed-actions { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field > span { font-size: 11px; color: var(--muted); font-weight: 600; }
+.field input.hash { font-family: var(--mono); font-size: 11.5px; }
+.note { color: var(--faint); font-size: 11.5px; line-height: 1.5; margin: 4px 0 0; }
+.note.warn { color: var(--warn); }
+.note.err { color: var(--wrong); }
+.hashline { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+.hashline .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; min-width: 80px; }
+.hashline .bar i { display: block; height: 100%; width: 0; background: var(--scan); }
+.toggles { display: flex; gap: 8px; }
+.toggle { flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); cursor: pointer; font-weight: 600; }
+.toggle input { accent-color: var(--scan); width: 15px; height: 15px; margin: 0; }
+.toggle .sw { width: 10px; height: 10px; border-radius: 3px; }
+.toggle.locked { opacity: .55; }
+
+.zone { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: var(--panel-2); }
+.zone.active { border-color: var(--zc); box-shadow: 0 0 0 1px var(--zc) inset; }
+.zone-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.zone-head .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--zc); }
+.zone-head b { flex: 1; }
+.zone-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.zone-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.zone-grid input { font-family: var(--mono); padding: 0 6px; }
+.zstatus { font-size: 11.5px; }
+.zstatus.ok { color: var(--ok); } .zstatus.bad { color: var(--wrong); } .zstatus.none { color: var(--faint); }
+
+.validation { flex: none; border-top: 1px solid var(--line); max-height: 34%; display: flex; flex-direction: column; }
+.val-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; }
+.val-head b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: 1; }
+.val-list { overflow: auto; padding: 0 12px 10px; }
+.val-list.collapsed { display: none; }
+.vitem { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 7px; font-size: 12px; line-height: 1.4; cursor: default; }
+.vitem.link { cursor: pointer; }
+.vitem.link:hover { background: var(--hover); }
+.vitem .lv { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; }
+.vitem.error .lv { background: var(--wrong); }
+.vitem.warn .lv { background: var(--warn); }
+.vitem .scope { flex: none; font: 600 10px var(--mono); color: var(--faint); margin-top: 2px; min-width: 52px; }
+.vitem .msg { flex: 1; }
+.vitem button { flex: none; }
+.val-ok { color: var(--ok); font-size: 12px; padding: 4px 8px; }
+
+/* Modals & toasts */
+.modal { position: fixed; inset: 0; background: rgba(4,6,9,.72); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 20; }
+.sheet { width: min(760px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow: auto; background: var(--panel); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+.sheet.small { width: min(460px, calc(100vw - 40px)); }
+.sheet header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.sheet header h3 { margin: 0; font-size: 15px; }
+.sheet .body { padding: 16px 18px; color: #c9d1dc; }
+.sheet .body ul { margin: 8px 0 0; padding-left: 18px; }
+.sheet footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; }
+.help-grid h4 { grid-column: span 1; margin: 12px 0 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.help-grid dl { margin: 0; display: grid; grid-template-columns: 128px 1fr; gap: 6px 10px; align-items: center; }
+.help-grid dt { display: flex; gap: 3px; flex-wrap: wrap; }
+.help-grid dd { margin: 0; color: #c9d1dc; }
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 30; pointer-events: none; }
+.toast { background: var(--raise); border: 1px solid var(--line-2); border-left: 3px solid var(--muted); padding: 8px 14px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 12.5px; max-width: 640px; animation: tin .16s ease-out; }
+.toast.ok { border-left-color: var(--ok); } .toast.warn { border-left-color: var(--warn); } .toast.error { border-left-color: var(--wrong); }
+@keyframes tin { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 1100px) {
+  body { overflow: auto; }
+  .layout { grid-template-columns: 1fr; }
+  .stage { min-height: 52vh; }
+  .side { min-height: 70vh; }
+  .fileinfo b { max-width: 18ch; }
+}
+</style>
+</head>
+<body class="mode-events">
+
+<header class="topbar">
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="none" stroke="#90EDB8" stroke-width="1.6"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#90EDB8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    CHECKMATE <span>Annotator</span>
+  </div>
+  <div class="fileinfo" id="fileInfo"><span>No recording loaded</span></div>
+  <span class="pill" id="hashPill" hidden></span>
+  <span class="pill" id="savePill" hidden></span>
+  <div class="seg" role="tablist" aria-label="Mode">
+    <button id="modeEvents" class="on" title="Events mode (Z toggles)">Events</button>
+    <button id="modeZones" title="Zones mode (Z toggles)">Zones</button>
+  </div>
+  <button class="btn ghost sm" id="openVideo" title="Open a recording">Open video</button>
+  <button class="btn ghost sm" id="openJson" title="Load plan.json, truth.json or labels.template.json">Load JSON</button>
+  <button class="btn" id="exportPatch" title="Download zones and scans"><span class="dot"></span>plan.patch.json</button>
+  <button class="btn primary" id="exportTruth" title="Download truth labels"><span class="dot"></span>
+    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>truth.json</button>
+  <button class="icon-btn" id="helpBtn" title="Keyboard shortcuts (?)">?</button>
+</header>
+
+<div class="banner" role="note">
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 11.6H1.4z" fill="none" stroke="#FFB454" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v3.4" stroke="#FFB454" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".9" fill="#FFB454"/></svg>
+  <span><strong>Label what physically happened, before viewing any algorithm output.</strong> Do not derive times from the tracker.</span>
+</div>
+
+<main class="layout">
+  <section class="stage-col">
+    <div class="stage" id="stage">
+      <video id="video" playsinline preload="auto"></video>
+      <canvas id="overlay"></canvas>
+      <div class="stage-badge" id="stageBadge">Zones mode</div>
+      <div class="drop" id="drop">
+        <div class="drop-inner">
+          <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="15" height="14" rx="3" fill="none" stroke="#8b96a8" stroke-width="1.4"/><path d="M17.5 10l4-2.5v9l-4-2.5" fill="none" stroke="#8b96a8" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          <h2>Drop a recording here</h2>
+          <p>The video is opened locally with an object URL. Nothing is uploaded.</p>
+          <div class="row-btns">
+            <button class="btn primary" id="dropVideo">Choose video</button>
+            <button class="btn" id="dropJson">Load plan / truth JSON</button>
+          </div>
+          <small>Optional JSON prefill: plan.json, truth.json or labels.template.json</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="card transport">
+      <div class="tgroup">
+        <button class="tbtn" id="bStart" title="Start (Home)">⏮</button>
+        <button class="tbtn" id="bBackSec" title="−1 s (Shift+← or J)">−1s</button>
+        <button class="tbtn" id="bBackFrame" title="−1 frame (,)">‹</button>
+        <button class="tbtn play" id="bPlay" title="Play / pause (Space)">▶</button>
+        <button class="tbtn" id="bFwdFrame" title="+1 frame (.)">›</button>
+        <button class="tbtn" id="bFwdSec" title="+1 s (Shift+→ or L)">+1s</button>
+      </div>
+      <div class="clock">
+        <span class="ms" id="timeMs">0</span><span class="unit">ms</span>
+        <span class="sub" id="timeClock">00:00.000</span>
+        <span class="tag" id="timeTag" title="Frame: the presented frame's media time (requestVideoFrameCallback). Approx: element currentTime.">approx</span>
+      </div>
+      <div class="spacer"></div>
+      <div class="seg" id="speeds">
+        <button data-speed="0.25">0.25×</button><button data-speed="0.5">0.5×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button>
+      </div>
+      <label class="field-inline">Frame step <input id="frameStep" type="number" min="1" max="1000" step="1" value="33"> ms</label>
+    </div>
+
+    <div class="card timeline">
+      <div class="tl-wrap">
+        <div class="tl-track" id="tlTrack">
+          <div class="tl-lane scan"></div><div class="tl-lane ev"></div>
+          <div class="tl-progress" id="tlProgress"></div>
+          <div id="tlTicks"></div>
+          <div class="tl-head" id="tlHead"></div>
+        </div>
+        <div class="tl-hover" id="tlHover"></div>
+      </div>
+      <div class="tl-ruler" id="tlRuler"></div>
+      <div class="tl-legend">
+        <span><i style="background:var(--place)"></i>place</span>
+        <span><i style="background:var(--remove)"></i>remove</span>
+        <span><i style="background:var(--wrong)"></i>wrong bag (bag ≠ target)</span>
+        <span><i style="background:var(--scan)"></i>scan (top lane)</span>
+      </div>
+    </div>
+
+    <div class="card composer idle" id="composer"></div>
+  </section>
+
+  <aside class="card side">
+    <nav class="tabs">
+      <button data-tab="events" class="on">Events<span class="count" id="cEvents">0</span></button>
+      <button data-tab="scans">Scans<span class="count" id="cScans">0</span></button>
+      <button data-tab="zones">Zones</button>
+      <button data-tab="session">Session</button>
+    </nav>
+
+    <div class="tab-body" data-body="events">
+      <div class="list-head"><span id="evSummary">Place and remove, as physically observed</span><span class="spacer"></span>
+        <button class="btn sm ghost" data-sort title="Toggle sort order">ms ↑</button></div>
+      <div id="eventList"></div>
+    </div>
+
+    <div class="tab-body" data-body="scans" hidden>
+      <div class="list-head"><span>Simulated scan feed for plan.json</span><span class="spacer"></span>
+        <button class="btn sm ghost" data-sort title="Toggle sort order">ms ↑</button></div>
+      <div id="scanList"></div>
+      <p class="note">A retry keeps the same unit ID and product. A second unit of the same SKU gets a new ID. Use <span class="mono">?</span> for an unknown identity. Do not log a scan that never happened.</p>
+    </div>
+
+    <div class="tab-body" data-body="zones" hidden>
+      <div class="section-title">Regions <span class="mono" style="letter-spacing:0;text-transform:none">[left, top, right, bottom]</span></div>
+      <div id="zoneList"></div>
+      <p class="note">Normalized to the displayed video frame, measured from the top left. Press <kbd>Z</kbd> for Zones mode, choose <kbd>A</kbd> <kbd>B</kbd> or <kbd>S</kbd>, then drag over the box interior. Draw again to replace. The three rectangles must be disjoint.</p>
+    </div>
+
+    <div class="tab-body" data-body="session" hidden>
+      <div class="section-title">Identity</div>
+      <label class="field"><span>clip</span><input id="fClip" spellcheck="false" autocomplete="off" placeholder="swap-01"></label>
+      <label class="field"><span>session</span><input id="fSession" spellcheck="false" autocomplete="off" placeholder="morning-01"></label>
+      <div class="field"><span>source_sha256</span>
+        <input id="fSha" class="hash" spellcheck="false" autocomplete="off" placeholder="64 hex characters">
+        <div class="hashline" id="hashLine"></div>
+      </div>
+      <label class="field"><span>label_source</span>
+        <select id="fSource">
+          <option value="provisional">provisional</option>
+          <option value="independent">independent</option>
+          <option value="simulated">simulated (fixture plans only)</option>
+        </select>
+        <p class="note" id="sourceNote"></p>
+      </label>
+      <div class="field"><span>clean_orders</span>
+        <div class="toggles">
+          <label class="toggle" id="tgA"><input type="checkbox" data-clean="A"><span class="sw" style="background:var(--a)"></span>Order A</label>
+          <label class="toggle" id="tgB"><input type="checkbox" data-clean="B"><span class="sw" style="background:var(--b)"></span>Order B</label>
+        </div>
+        <p class="note" id="cleanNote">List only genuinely correct orders. A corrected swap is not clean.</p>
+      </div>
+      <div class="section-title">Orders</div>
+      <label class="field"><span>Order A SKUs (comma separated)</span><input id="fOrderA" spellcheck="false" autocomplete="off" placeholder="P1, P2, P3"></label>
+      <label class="field"><span>Order B SKUs (comma separated)</span><input id="fOrderB" spellcheck="false" autocomplete="off" placeholder="P4, P5, P6"></label>
+      <p class="note">Orders come from plan.json. They drive the SKU list and the default target. They are not exported.</p>
+    </div>
+
+    <div class="validation">
+      <div class="val-head" id="valHead"><b>Validation</b><span id="valSummary"></span><span class="mono" id="valCaret" style="color:var(--faint)">▾</span></div>
+      <div class="val-list" id="valList"></div>
+    </div>
+  </aside>
+</main>
+
+<datalist id="skuList"></datalist>
+<input type="file" id="videoInput" accept="video/*,.mov,.mp4,.m4v,.webm" hidden>
+<input type="file" id="jsonInput" accept=".json,application/json" multiple hidden>
+<div class="toasts" id="toasts"></div>
+
+<div class="modal" id="help" hidden>
+  <div class="sheet">
+    <header><h3>Keyboard shortcuts</h3><button class="icon-btn" data-close>✕</button></header>
+    <div class="body">
+      <div class="help-grid">
+        <div>
+          <h4>Playback</h4>
+          <dl>
+            <dt><kbd>Space</kbd><kbd>K</kbd></dt><dd>Play / pause</dd>
+            <dt><kbd>,</kbd><kbd>.</kbd></dt><dd>−1 / +1 frame (also <kbd>←</kbd> <kbd>→</kbd>)</dd>
+            <dt><kbd>⇧←</kbd><kbd>⇧→</kbd></dt><dd>−1 / +1 second (also <kbd>J</kbd> <kbd>L</kbd>)</dd>
+            <dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Slower / faster (0.25, 0.5, 1, 2×)</dd>
+            <dt><kbd>Home</kbd><kbd>End</kbd></dt><dd>Start / end</dd>
+          </dl>
+          <h4>Log (Events mode)</h4>
+          <dl>
+            <dt><kbd>P</kbd></dt><dd>Place at the current ms</dd>
+            <dt><kbd>R</kbd></dt><dd>Remove at the current ms</dd>
+            <dt><kbd>S</kbd></dt><dd>Scan row at the current ms (next unit u1, u2, …)</dd>
+            <dt><kbd>A</kbd><kbd>B</kbd></dt><dd>Bag the item went into or left</dd>
+            <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>SKU from the list (<kbd>0</kbd> = <span class="mono">?</span> for scans)</dd>
+            <dt><kbd>/</kbd><kbd>↵</kbd></dt><dd>Type a SKU / accept the suggestion</dd>
+            <dt><kbd>A</kbd><kbd>B</kbd><kbd>E</kbd><kbd>U</kbd></dt><dd>Target A, B, extra, unknown (asked only when the plan cannot decide)</dd>
+            <dt><kbd>⌫</kbd><kbd>Esc</kbd></dt><dd>Previous step / cancel</dd>
+          </dl>
+        </div>
+        <div>
+          <h4>Selected row</h4>
+          <dl>
+            <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Previous / next row and seek to it</dd>
+            <dt><kbd>T</kbd></dt><dd>Cycle target</dd>
+            <dt><kbd>M</kbd></dt><dd>Move row to the current ms</dd>
+            <dt><kbd>Del</kbd></dt><dd>Delete row</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Clear selection</dd>
+            <dt><kbd>⌘Z</kbd><kbd>⇧⌘Z</kbd></dt><dd>Undo / redo (Ctrl on Windows and Linux)</dd>
+          </dl>
+          <h4>Zones mode</h4>
+          <dl>
+            <dt><kbd>Z</kbd></dt><dd>Toggle Zones / Events mode</dd>
+            <dt><kbd>A</kbd><kbd>B</kbd><kbd>S</kbd></dt><dd>Choose bag A, bag B or scan pad</dd>
+            <dt>drag</dt><dd>Draw the rectangle on the video. Draw again to replace</dd>
+          </dl>
+          <h4>General</h4>
+          <dl>
+            <dt><kbd>?</kbd></dt><dd>This help</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close dialogs</dd>
+          </dl>
+        </div>
+      </div>
+      <p class="note" style="margin-top:14px">Times are integer milliseconds of media time from the first frame. When the browser supports <span class="mono">requestVideoFrameCallback</span> the clock shows the presented frame (tag <b>frame</b>); otherwise it shows the element time (tag <b>approx</b>). Work autosaves in this browser, keyed by file name and size.</p>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="dialog" hidden>
+  <div class="sheet small">
+    <header><h3 id="dlgTitle"></h3></header>
+    <div class="body" id="dlgBody"></div>
+    <footer><button class="btn ghost" id="dlgNo">Cancel</button><button class="btn primary" id="dlgOk">OK</button></footer>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- constants ---------- */
+const BAGS = ['A', 'B'];
+const TARGETS = ['A', 'B', 'extra', 'unknown'];
+const ZONES = [
+  { key: 'A', name: 'Bag A', label: 'A', color: '#66D8F1', hot: 'a' },
+  { key: 'B', name: 'Bag B', label: 'B', color: '#FFC678', hot: 'b' },
+  { key: 'pad', name: 'Scan pad', label: 'scan', color: '#90EDB8', hot: 's' },
+];
+const SPEEDS = [0.25, 0.5, 1, 2];
+const CALIBRATION_MS = 800;
+const SUBTLE_LIMIT = 256 * 1024 * 1024;
+
+/* ---------- SHA-256 (streaming, also run inside a worker) ---------- */
+function createSha256() {
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const W = new Uint32Array(64);
+  const tail = new Uint8Array(64);
+  let tailLen = 0;
+  let total = 0;
+  function compress(d, o) {
+    for (let i = 0; i < 16; i++, o += 4) W[i] = (d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3];
+    for (let i = 16; i < 64; i++) {
+      const x = W[i - 15], y = W[i - 2];
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d3 = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d3 + t1) | 0; d3 = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d3; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+  const api = {
+    update(data) {
+      let i = 0;
+      total += data.length;
+      if (tailLen) {
+        const n = Math.min(64 - tailLen, data.length);
+        tail.set(data.subarray(0, n), tailLen);
+        tailLen += n;
+        i = n;
+        if (tailLen < 64) return;
+        compress(tail, 0);
+        tailLen = 0;
+      }
+      for (; i + 64 <= data.length; i += 64) compress(data, i);
+      if (i < data.length) { tail.set(data.subarray(i)); tailLen = data.length - i; }
+    },
+    hex() {
+      const bits = total * 8;
+      const pad = new Uint8Array((tailLen < 56 ? 56 : 120) - tailLen + 8);
+      pad[0] = 0x80;
+      const hi = Math.floor(bits / 4294967296), lo = bits >>> 0, n = pad.length;
+      pad[n - 8] = hi >>> 24; pad[n - 7] = hi >>> 16; pad[n - 6] = hi >>> 8; pad[n - 5] = hi;
+      pad[n - 4] = lo >>> 24; pad[n - 3] = lo >>> 16; pad[n - 2] = lo >>> 8; pad[n - 1] = lo;
+      api.update(pad);
+      return Array.from(H, (x) => x.toString(16).padStart(8, '0')).join('');
+    },
+  };
+  return api;
+}
+
+async function hashBlob(file, subtleLimit, onProgress) {
+  const CHUNK = 8 * 1024 * 1024;
+  const size = file.size;
+  const subtle = self.crypto && self.crypto.subtle;
+  if (subtle && size <= subtleLimit) {
+    const all = new Uint8Array(size);
+    for (let off = 0; off < size; off += CHUNK) {
+      all.set(new Uint8Array(await file.slice(off, off + CHUNK).arrayBuffer()), off);
+      onProgress(0.9 * Math.min(1, (off + CHUNK) / size));
+    }
+    const digest = await subtle.digest('SHA-256', all);
+    onProgress(1);
+    return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('');
+  }
+  const h = createSha256();
+  for (let off = 0; off < size; off += CHUNK) {
+    h.update(new Uint8Array(await file.slice(off, off + CHUNK).arrayBuffer()));
+    onProgress(Math.min(1, (off + CHUNK) / size));
+  }
+  return h.hex();
+}
+
+const WORKER_SRC = `${createSha256}\n${hashBlob}\n` +
+  'self.onmessage = async (e) => { try { const hex = await hashBlob(e.data.file, e.data.limit, (p) => self.postMessage({ progress: p })); self.postMessage({ hex }); } catch (err) { self.postMessage({ error: String((err && err.message) || err) }); } };';
+
+/* ---------- helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtMs = (ms) => (Number.isFinite(ms) ? Math.round(ms).toLocaleString('en-US') : '—');
+const fmtClock = (ms) => {
+  ms = Math.max(0, Math.round(ms));
+  const s = Math.floor(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+};
+const fmtSize = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' kB');
+const round3 = (v) => Math.round(v * 1000) / 1000;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const hexA = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+// Mirrors Python str.isprintable(): no Unicode "Other" or "Separator" characters except ASCII space.
+function isPrintable(s) {
+  for (const ch of s) if (ch !== ' ' && /[\p{C}\p{Z}]/u.test(ch)) return false;
+  return true;
+}
+const isLabel = (v) => typeof v === 'string' && v.trim() !== '' && isPrintable(v);
+const validBox = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+  r[0] >= 0 && r[0] < r[2] && r[2] <= 1 && r[1] >= 0 && r[1] < r[3] && r[3] <= 1;
+function overlap(p, q) {
+  const inter = Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1]));
+  return inter / Math.min((p[2] - p[0]) * (p[3] - p[1]), (q[2] - q[0]) * (q[3] - q[1]));
+}
+const isWrong = (e) => e.kind === 'place' && BAGS.includes(e.target) && e.bag !== e.target;
+
+/* ---------- state ---------- */
+const video = $('#video');
+const overlay = $('#overlay');
+const ctx = overlay.getContext('2d');
+const stage = $('#stage');
+const hasRvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+
+const blankMeta = () => ({ clip: '', session: '', source_sha256: '', label_source: 'provisional', clean_orders: [] });
+const state = {
+  file: null, url: null,
+  meta: blankMeta(),
+  orders: { A: [], B: [] },
+  zones: { A: null, B: null, pad: null },
+  events: [], scans: [],
+  planInfo: null,
+  nextId: 1,
+  mode: 'events', tool: 'A', tab: 'events',
+  draft: null, selected: null, sortDesc: false,
+  frameStep: 33,
+  hash: { status: 'idle', progress: 0, hex: '' },
+  presented: null, fresh: false, origin: 0, originPending: false, rvfcGen: 0,
+  saveBlocked: false, savedAt: null,
+};
+const history = [];
+const future = [];
+const nid = () => state.nextId++;
+
+/* ---------- time ---------- */
+const ready = () => !!state.file && video.readyState >= 1 && Number.isFinite(video.duration);
+const durationMs = () => (ready() ? Math.max(0, Math.round((video.duration - state.origin) * 1000)) : 0);
+function nowMs() {
+  if (!ready()) return 0;
+  const t = hasRvfc && state.fresh && state.presented != null ? state.presented : video.currentTime;
+  return Math.max(0, Math.round((t - state.origin) * 1000));
+}
+function seekTime(t) {
+  if (!ready()) return;
+  state.fresh = false;
+  video.currentTime = clamp(t, 0, video.duration);
+}
+// +0.5 ms lands on the labelled frame even when its presentation time was rounded down.
+const seekMs = (ms) => seekTime((ms + 0.5) / 1000 + state.origin);
+function stepFrame(dir) {
+  if (!ready()) return;
+  video.pause();
+  const step = state.frameStep / 1000;
+  if (hasRvfc && state.fresh && state.presented != null) {
+    // Aim at the middle of the neighbouring frame so rounding never lands on the current one.
+    seekTime(state.presented + (dir > 0 ? 1.5 : -0.5) * step);
+  } else {
+    seekTime(video.currentTime + dir * step);
+  }
+}
+const jump = (deltaMs) => ready() && seekMs(clamp(nowMs() + deltaMs, 0, durationMs()));
+function togglePlay() {
+  if (!ready()) return;
+  if (video.paused) video.play().catch(() => toast('Playback was blocked by the browser', 'warn'));
+  else video.pause();
+}
+function setSpeed(v) {
+  video.playbackRate = v;
+  $$('#speeds button').forEach((b) => b.classList.toggle('on', +b.dataset.speed === v));
+}
+function nudgeSpeed(dir) {
+  const i = SPEEDS.indexOf(video.playbackRate);
+  setSpeed(SPEEDS[clamp((i < 0 ? 2 : i) + dir, 0, SPEEDS.length - 1)]);
+}
+
+function startRvfc() {
+  if (!hasRvfc) return;
+  const gen = ++state.rvfcGen;
+  const cb = (_now, meta) => {
+    if (gen !== state.rvfcGen) return;
+    if (state.originPending) {
+      state.originPending = false;
+      if (video.currentTime < 0.001 && meta.mediaTime > 0 && meta.mediaTime < 1) state.origin = meta.mediaTime;
+    }
+    if (!video.seeking) { state.presented = meta.mediaTime; state.fresh = true; }
+    video.requestVideoFrameCallback(cb);
+  };
+  video.requestVideoFrameCallback(cb);
+}
+
+/* ---------- data views ---------- */
+const byTime = (a, b) => a.ms - b.ms || a.id - b.id;
+const sortedEvents = () => [...state.events].sort(byTime);
+const sortedScans = () => [...state.scans].sort(byTime);
+function displayed(list) {
+  const items = list === 'events' ? sortedEvents() : sortedScans();
+  return state.sortDesc ? items.reverse() : items;
+}
+const findItem = (list, id) => state[list].find((x) => x.id === id);
+function skuOptions() {
+  const seen = [];
+  const add = (s) => { if (isLabel(s) && s !== '?' && !seen.includes(s)) seen.push(s); };
+  state.orders.A.forEach(add); state.orders.B.forEach(add);
+  sortedEvents().forEach((e) => add(e.sku)); sortedScans().forEach((s) => add(s.sku));
+  return seen;
+}
+function planTarget(sku) {
+  const inA = state.orders.A.includes(sku), inB = state.orders.B.includes(sku);
+  return inA !== inB ? (inA ? 'A' : 'B') : null;
+}
+function bagContents(bag, atMs) {
+  const count = new Map(), last = new Map();
+  for (const e of sortedEvents()) {
+    if (e.ms > atMs) break;
+    if (e.bag !== bag) continue;
+    count.set(e.sku, Math.max(0, (count.get(e.sku) || 0) + (e.kind === 'place' ? 1 : -1)));
+    if (e.kind === 'place') last.set(e.sku, e.ms);
+  }
+  return [...count].filter(([, n]) => n > 0).map(([s]) => s).sort((x, y) => last.get(y) - last.get(x));
+}
+function nextUnit() {
+  let n = 0;
+  for (const s of state.scans) { const m = /^u(\d+)$/.exec(s.unit); if (m) n = Math.max(n, +m[1]); }
+  return 'u' + (n + 1);
+}
+function involvedOrders() {
+  const s = new Set();
+  for (const e of state.events) {
+    if (e.kind === 'place' && e.bag !== e.target) { s.add(e.bag); if (BAGS.includes(e.target)) s.add(e.target); }
+  }
+  return s;
+}
+
+/* ---------- history & persistence ---------- */
+const snapshot = () => JSON.stringify({ meta: state.meta, orders: state.orders, zones: state.zones, events: state.events, scans: state.scans });
+function restoreSnapshot(s) {
+  const d = JSON.parse(s);
+  Object.assign(state, { meta: d.meta, orders: d.orders, zones: d.zones, events: d.events, scans: d.scans });
+}
+function enforceClean() {
+  const inv = involvedOrders();
+  const drop = state.meta.clean_orders.filter((b) => inv.has(b));
+  if (!drop.length) return;
+  state.meta.clean_orders = state.meta.clean_orders.filter((b) => !inv.has(b));
+  toast(`Order ${drop.join(' and ')} unchecked from clean_orders: an order involved in an error cannot be clean.`, 'warn', 5000);
+}
+function commit(fn) {
+  const before = snapshot();
+  fn();
+  enforceClean();
+  if (snapshot() !== before) {
+    history.push(before);
+    if (history.length > 300) history.shift();
+    future.length = 0;
+  }
+  changed();
+}
+function undo() {
+  if (!history.length) return toast('Nothing to undo');
+  future.push(snapshot());
+  restoreSnapshot(history.pop());
+  fixSelection(); changed(); toast('Undone');
+}
+function redo() {
+  if (!future.length) return toast('Nothing to redo');
+  history.push(snapshot());
+  restoreSnapshot(future.pop());
+  fixSelection(); changed(); toast('Redone');
+}
+function fixSelection() {
+  if (state.selected && !findItem(state.selected.list, state.selected.id)) state.selected = null;
+}
+function changed() { renderAll(); scheduleSave(); }
+
+const saveKey = (f) => `checkmate-annotator:v1:${f.name}:${f.size}`;
+let saveTimer = 0;
+function scheduleSave() {
+  if (!state.file || state.saveBlocked) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 350);
+}
+function saveNow() {
+  if (!state.file || state.saveBlocked) return;
+  const payload = { v: 1, savedAt: Date.now(), meta: state.meta, orders: state.orders, zones: state.zones,
+    events: state.events, scans: state.scans, planInfo: state.planInfo, frameStep: state.frameStep };
+  try {
+    localStorage.setItem(saveKey(state.file), JSON.stringify(payload));
+    state.savedAt = new Date();
+  } catch (err) {
+    state.savedAt = null;
+    toast('Autosave failed: ' + err.message, 'error');
+  }
+  renderPills();
+}
+function readSave(file) {
+  try { const raw = localStorage.getItem(saveKey(file)); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+function applySaved(d) {
+  state.meta = { ...blankMeta(), ...d.meta };
+  state.orders = d.orders || { A: [], B: [] };
+  state.zones = { A: null, B: null, pad: null, ...(d.zones || {}) };
+  state.events = d.events || [];
+  state.scans = d.scans || [];
+  state.planInfo = d.planInfo || null;
+  if (d.frameStep) { state.frameStep = d.frameStep; $('#frameStep').value = d.frameStep; }
+  state.nextId = 1 + Math.max(0, ...state.events.map((e) => e.id), ...state.scans.map((s) => s.id));
+  history.length = 0; future.length = 0; state.selected = null;
+}
+function resetAnnotations() {
+  state.meta = blankMeta(); state.orders = { A: [], B: [] }; state.zones = { A: null, B: null, pad: null };
+  state.events = []; state.scans = []; state.planInfo = null; state.selected = null; state.draft = null;
+  history.length = 0; future.length = 0;
+}
+
+/* ---------- loading ---------- */
+function handleFiles(list) {
+  const files = [...list];
+  const vids = files.filter((f) => f.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|mkv)$/i.test(f.name));
+  const jsons = files.filter((f) => /\.json$/i.test(f.name) || f.type === 'application/json');
+  if (vids.length) loadVideo(vids[0]);
+  if (jsons.length) loadJsonFiles(jsons);
+  if (!vids.length && !jsons.length && files.length) toast('Drop a video or a JSON file', 'warn');
+}
+
+function loadVideo(file) {
+  if (state.file) resetAnnotations();
+  if (state.url) URL.revokeObjectURL(state.url);
+  state.file = file;
+  state.url = URL.createObjectURL(file);
+  state.presented = null; state.fresh = false; state.origin = 0; state.originPending = true;
+  state.hash = { status: 'idle', progress: 0, hex: '' };
+  video.src = state.url;
+  startRvfc();
+  $('#drop').hidden = true;
+  startHash(file);
+  const saved = readSave(file);
+  if (saved) {
+    state.saveBlocked = true;
+    const when = new Date(saved.savedAt).toLocaleString();
+    ask({
+      title: 'Restore saved work?',
+      body: `<p>This browser has autosaved annotations for <b>${esc(file.name)}</b> from ${esc(when)}: ` +
+        `${(saved.events || []).length} events and ${(saved.scans || []).length} scans.</p>` +
+        '<p class="note">Start fresh keeps the old save until you make your first change.</p>',
+      confirm: 'Restore', cancel: 'Start fresh',
+    }).then((yes) => {
+      state.saveBlocked = false;
+      if (yes) { applySaved(saved); toast('Restored autosaved work', 'ok'); }
+      if (state.hash.status === 'done' && !state.meta.source_sha256) state.meta.source_sha256 = state.hash.hex;
+      changed();
+    });
+  }
+  renderAll();
+}
+
+video.addEventListener('loadedmetadata', () => {
+  video.currentTime = 0;
+  renderAll();
+});
+video.addEventListener('error', () => {
+  if (!state.file) return;
+  $('#drop').hidden = false;
+  toast('This browser cannot decode the file. Try Safari for HEVC .mov, or an H.264 MP4 copy for annotation only.', 'error', 8000);
+});
+video.addEventListener('seeking', () => { state.fresh = false; });
+video.addEventListener('play', renderPlay);
+video.addEventListener('pause', renderPlay);
+video.addEventListener('ratechange', () => setSpeedUI());
+function setSpeedUI() { $$('#speeds button').forEach((b) => b.classList.toggle('on', +b.dataset.speed === video.playbackRate)); }
+
+let hashWorker = null;
+let hashToken = 0;
+function startHash(file) {
+  const token = ++hashToken;
+  if (hashWorker) { hashWorker.terminate(); hashWorker = null; }
+  state.hash = { status: 'running', progress: 0, hex: '' };
+  renderHash();
+  const progress = (p) => { if (token === hashToken) { state.hash.progress = p; renderHash(); } };
+  const done = (hex) => {
+    if (token !== hashToken) return;
+    state.hash = { status: 'done', progress: 1, hex };
+    if (!state.meta.source_sha256 && !state.saveBlocked) { state.meta.source_sha256 = hex; scheduleSave(); }
+    renderAll();
+  };
+  const fail = (msg) => {
+    if (token !== hashToken) return;
+    state.hash = { status: 'error', progress: 0, hex: '', msg };
+    renderAll();
+  };
+  const fallback = () => hashBlob(file, SUBTLE_LIMIT, progress).then(done, (e) => fail(String(e.message || e)));
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })));
+    hashWorker = w;
+    w.onmessage = (e) => {
+      if (e.data.progress != null) progress(e.data.progress);
+      else if (e.data.hex) { done(e.data.hex); w.terminate(); }
+      else if (e.data.error) { w.terminate(); fallback(); }
+    };
+    w.onerror = (e) => { e.preventDefault(); w.terminate(); if (token === hashToken) fallback(); };
+    w.postMessage({ file, limit: SUBTLE_LIMIT });
+  } catch {
+    fallback();
+  }
+}
+
+async function loadJsonFiles(files) {
+  for (const f of files) {
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { toast(`${f.name} is not valid JSON`, 'error'); continue; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) { toast(`${f.name}: expected a JSON object`, 'error'); continue; }
+    if (Array.isArray(data.events)) commit(() => applyTruth(data, f.name));
+    else if (data.zones || data.orders || data.scans || data.pad) commit(() => applyPlan(data, f.name));
+    else toast(`${f.name}: not a plan, truth or label template`, 'warn');
+  }
+}
+const str = (v) => (typeof v === 'string' ? v : '');
+function applyPlan(p, name) {
+  for (const k of ['clip', 'session', 'source_sha256']) if (typeof p[k] === 'string') state.meta[k] = p[k];
+  if (p.orders && typeof p.orders === 'object') {
+    state.orders = { A: (p.orders.A || []).map(String), B: (p.orders.B || []).map(String) };
+  }
+  if (p.zones) for (const b of BAGS) if (Array.isArray(p.zones[b])) state.zones[b] = p.zones[b].slice(0, 4);
+  if (Array.isArray(p.pad)) state.zones.pad = p.pad.slice(0, 4);
+  if (Array.isArray(p.scans)) {
+    state.scans = p.scans.map((s) => ({ id: nid(), ms: s.ms, unit: str(s.unit), sku: str(s.sku), target: str(s.target) }));
+  }
+  if (p.orders || p.split) {
+    state.planInfo = { name, clip: str(p.clip), session: str(p.session), source_sha256: str(p.source_sha256), split: str(p.split) };
+  }
+  toast(`Loaded ${name}: orders, zones and ${(p.scans || []).length} scans`, 'ok');
+}
+function applyTruth(t, name) {
+  for (const k of ['clip', 'session', 'source_sha256']) if (typeof t[k] === 'string') state.meta[k] = t[k];
+  if (['provisional', 'independent', 'simulated'].includes(t.label_source)) state.meta.label_source = t.label_source;
+  if (Array.isArray(t.clean_orders)) state.meta.clean_orders = BAGS.filter((b) => t.clean_orders.includes(b));
+  state.events = t.events.map((e) => ({ id: nid(), kind: str(e.kind), ms: e.ms, sku: str(e.sku), bag: str(e.bag), target: str(e.target) }));
+  state.selected = null;
+  toast(`Loaded ${name}: ${state.events.length} events`, 'ok');
+}
+
+/* ---------- export ---------- */
+function truthObject() {
+  const m = state.meta;
+  return {
+    clip: m.clip,
+    session: m.session,
+    source_sha256: m.source_sha256,
+    label_source: m.label_source,
+    clean_orders: BAGS.filter((b) => m.clean_orders.includes(b)),
+    events: sortedEvents().map((e) => ({ kind: e.kind, ms: e.ms, sku: e.sku, bag: e.bag, target: e.target })),
+  };
+}
+function patchObject() {
+  return {
+    zones: { A: state.zones.A, B: state.zones.B },
+    pad: state.zones.pad,
+    scans: sortedScans().map((s) => ({ ms: s.ms, unit: s.unit, sku: s.sku, target: s.target })),
+  };
+}
+function download(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2) + '\n'], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function exportFile(scope) {
+  const name = scope === 'truth' ? 'truth.json' : 'plan.patch.json';
+  const errs = validate().filter((i) => i.level === 'error' && i.scope === scope);
+  if (errs.length) {
+    const ok = await ask({
+      title: `Export ${name} with ${errs.length} error${errs.length > 1 ? 's' : ''}?`,
+      body: '<p>The pipeline will reject this file until these are fixed:</p><ul>' +
+        errs.slice(0, 8).map((e) => `<li>${esc(e.msg)}</li>`).join('') + (errs.length > 8 ? `<li>… ${errs.length - 8} more</li>` : '') + '</ul>',
+      confirm: 'Export anyway', cancel: 'Cancel',
+    });
+    if (!ok) return;
+  }
+  download(name, scope === 'truth' ? truthObject() : patchObject());
+  toast(`Downloaded ${name}`, errs.length ? 'warn' : 'ok');
+}
+
+/* ---------- validation (mirrors checkmate.metrics._validate and run.read_plan) ---------- */
+function validate() {
+  const items = [];
+  const add = (level, scope, msg, extra = {}) => items.push({ level, scope, msg, ...extra });
+  const m = state.meta;
+  const plan = state.planInfo;
+  for (const k of ['clip', 'session']) {
+    if (!isLabel(m[k])) add('error', 'truth', `${k} must be a nonempty printable identifier`, { tab: 'session' });
+    else if (plan && plan[k] && m[k] !== plan[k]) add('error', 'truth', `${k} differs from ${plan.name} (${plan[k]})`, { tab: 'session' });
+  }
+  if (!/^[0-9a-f]{64}$/.test(m.source_sha256)) add('error', 'truth', 'source_sha256 must be 64 lowercase hex characters', { tab: 'session' });
+  else if (state.hash.status === 'done' && state.hash.hex !== m.source_sha256) add('error', 'truth', 'source_sha256 does not match the loaded video', { tab: 'session', action: 'useHash' });
+  else if (plan && plan.source_sha256 && plan.source_sha256 !== m.source_sha256) add('error', 'truth', `source_sha256 differs from ${plan.name}`, { tab: 'session' });
+  const split = plan && plan.split;
+  const allowed = split === 'fixture' ? ['simulated'] : ['independent', 'provisional'];
+  if (!allowed.includes(m.label_source)) {
+    if (!split && m.label_source === 'simulated') add('warn', 'truth', 'label_source simulated is accepted only with a fixture plan', { tab: 'session' });
+    else add('error', 'truth', `incompatible label provenance for split ${split || 'dev/holdout'}`, { tab: 'session' });
+  }
+  const clean = m.clean_orders;
+  if (!clean.every((b) => BAGS.includes(b)) || new Set(clean).size !== clean.length) add('error', 'truth', 'clean orders must be unique bag names', { tab: 'session' });
+  const D = durationMs();
+  const counts = new Map();
+  sortedEvents().forEach((e, i) => {
+    const n = `Event ${i + 1} at ${fmtMs(e.ms)} ms`;
+    const ref = { list: 'events', id: e.id };
+    if (!isLabel(e.sku)) add('error', 'truth', `${n}: SKU must be a nonempty printable identifier`, { ref });
+    if (!['place', 'remove'].includes(e.kind) || !BAGS.includes(e.bag) || !TARGETS.includes(e.target)) add('error', 'truth', `${n}: invalid action or bag`, { ref });
+    if (!Number.isInteger(e.ms) || e.ms < 0) add('error', 'truth', `${n}: time must be a nonnegative integer`, { ref });
+    else if (D && e.ms > D) add('error', 'truth', `${n}: outside the recording (${fmtMs(D)} ms)`, { ref });
+    if (e.kind === 'place' && e.bag !== e.target && (clean.includes(e.bag) || clean.includes(e.target))) add('error', 'truth', `${n}: an order involved in an error cannot be clean`, { ref });
+    const key = e.bag + '\u0000' + e.sku;
+    const c = counts.get(key) || 0;
+    if (e.kind === 'remove' && c <= 0) add('warn', 'truth', `${n}: ${e.sku} removed from ${e.bag} without an earlier place`, { ref });
+    counts.set(key, Math.max(0, c + (e.kind === 'place' ? 1 : -1)));
+  });
+  if (!state.events.length) add('warn', 'truth', 'No place or remove events labelled yet', { tab: 'events' });
+
+  for (const z of ZONES) {
+    const r = state.zones[z.key];
+    if (!r) add('error', 'patch', `${z.name} rectangle is not drawn`, { tab: 'zones' });
+    else if (!validBox(r)) add('error', 'patch', `${z.name}: need 0 ≤ left < right ≤ 1 and 0 ≤ top < bottom ≤ 1`, { tab: 'zones' });
+  }
+  const { A, B, pad } = state.zones;
+  if (validBox(A) && validBox(B) && overlap(A, B) > 0) add('error', 'patch', 'bag regions overlap', { tab: 'zones' });
+  if (validBox(pad) && [A, B].some((z) => validBox(z) && overlap(pad, z) > 0)) add('error', 'patch', 'scan area intersects a bag', { tab: 'zones' });
+  const units = new Map();
+  sortedScans().forEach((s) => {
+    const n = `Scan ${s.unit || '?'} at ${fmtMs(s.ms)} ms`;
+    const ref = { list: 'scans', id: s.id };
+    if (!Number.isInteger(s.ms) || s.ms < 0) add('error', 'patch', `${n}: time must be a nonnegative integer`, { ref });
+    else if (s.ms < CALIBRATION_MS) add('error', 'patch', `${n}: inside the ${CALIBRATION_MS} ms background calibration`, { ref });
+    else if (D && s.ms > D) add('error', 'patch', `${n}: outside the recording`, { ref });
+    if (!isLabel(s.unit) || !isLabel(s.sku)) add('error', 'patch', `${n}: unit and SKU must be nonempty printable identifiers`, { ref });
+    if (!BAGS.includes(s.target)) add('error', 'patch', `${n}: target must be A or B`, { ref });
+    const prev = units.get(s.unit);
+    if (prev && (prev.sku !== s.sku || prev.target !== s.target)) add('error', 'patch', `conflicting scan ID ${s.unit}`, { ref });
+    else if (!prev) units.set(s.unit, s);
+  });
+  if (!state.scans.length) add('warn', 'patch', 'No scans logged: the scan feed will be empty', { tab: 'scans' });
+  if (!state.orders.A.length || !state.orders.B.length) add('warn', 'plan', 'Orders are empty. Load plan.json so SKUs and targets can be suggested', { tab: 'session' });
+  return items;
+}
+
+/* ---------- drafts (keyboard logging) ---------- */
+function startDraft(type, kind) {
+  if (!ready()) return toast('Load a recording first', 'warn');
+  if (state.mode !== 'events') setMode('events');
+  const ms = nowMs();
+  video.pause();
+  state.draft = type === 'scan'
+    ? { type, kind: 'scan', ms, step: 'sku', unit: nextUnit(), suggest: null }
+    : { type, kind, ms, step: 'bag', suggest: null };
+  renderComposer();
+}
+function cancelDraft() { state.draft = null; renderComposer(); }
+const draftSteps = (d) => (d.type === 'scan' ? ['sku', 'target'] : ['bag', 'sku', 'target']);
+function stepBack() {
+  const d = state.draft, steps = draftSteps(d), i = steps.indexOf(d.step);
+  if (i <= 0) return cancelDraft();
+  d.step = steps[i - 1];
+  d[d.step] = undefined;
+  renderComposer();
+}
+function pick(step, value) {
+  const d = state.draft;
+  if (!d) return;
+  const steps = draftSteps(d);
+  for (const s of steps.slice(steps.indexOf(step) + 1)) d[s] = undefined;
+  if (step === 'bag') {
+    d.bag = value; d.step = 'sku';
+    d.suggest = d.kind === 'remove' ? bagContents(value, d.ms)[0] || null : null;
+  } else if (step === 'sku') {
+    value = String(value).trim();
+    if (!isLabel(value)) return toast('SKU must be a nonempty printable identifier', 'warn');
+    d.sku = value;
+    const t = value === '?' ? null : planTarget(value);
+    if (t) { d.target = t; d.auto = true; return finishDraft(); }
+    d.step = 'target'; d.auto = false;
+  } else if (step === 'target') {
+    d.target = value;
+    return finishDraft();
+  }
+  renderComposer();
+}
+function finishDraft() {
+  const d = state.draft;
+  state.draft = null;
+  const id = nid();
+  const why = d.auto ? ' (target from plan, T changes it)' : '';
+  if (d.type === 'scan') {
+    commit(() => state.scans.push({ id, ms: d.ms, unit: d.unit, sku: d.sku, target: d.target }));
+    select('scans', id, false);
+    toast(`Scan ${d.unit} · ${d.sku} for ${d.target} at ${fmtMs(d.ms)} ms${why}`, 'ok');
+  } else {
+    const e = { id, kind: d.kind, ms: d.ms, sku: d.sku, bag: d.bag, target: d.target };
+    commit(() => state.events.push(e));
+    select('events', id, false);
+    if (isWrong(e)) toast(`Wrong bag: ${e.sku} placed in ${e.bag}, belongs to ${e.target}${why}`, 'error', 4200);
+    else toast(`${e.kind === 'place' ? 'Place' : 'Remove'} ${e.sku} ${e.kind === 'place' ? 'into' : 'from'} ${e.bag} (target ${e.target}) at ${fmtMs(e.ms)} ms${why}`, 'ok');
+  }
+}
+function draftKey(e) {
+  const d = state.draft;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === 'Escape') { cancelDraft(); return true; }
+  if (k === 'Backspace') { stepBack(); return true; }
+  if (d.step === 'bag' && (k === 'a' || k === 'b')) { pick('bag', k.toUpperCase()); return true; }
+  if (d.step === 'sku') {
+    if (/^[1-9]$/.test(k)) { const s = skuOptions()[+k - 1]; if (s) pick('sku', s); return true; }
+    if (k === '0' && d.type === 'scan') { pick('sku', '?'); return true; }
+    if (k === '/') { const f = $('#skuFree'); if (f) f.focus(); return true; }
+    if (k === 'Enter' && d.suggest) { pick('sku', d.suggest); return true; }
+  }
+  if (d.step === 'target') {
+    const map = d.type === 'scan' ? { a: 'A', b: 'B' } : { a: 'A', b: 'B', e: 'extra', u: 'unknown' };
+    if (map[k]) { pick('target', map[k]); return true; }
+  }
+  return false;
+}
+
+/* ---------- selection ---------- */
+function select(list, id, seek) {
+  state.selected = { list, id };
+  if (state.tab !== list) setTab(list);
+  const item = findItem(list, id);
+  if (seek && item && Number.isFinite(item.ms)) seekMs(item.ms);
+  renderLists(); renderTimeline();
+  const el = $(`#${list === 'events' ? 'eventList' : 'scanList'} .row[data-id="${id}"]`);
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function moveSelection(dir) {
+  const list = state.selected ? state.selected.list : (state.tab === 'scans' ? 'scans' : 'events');
+  const items = displayed(list);
+  if (!items.length) return;
+  let i = state.selected ? items.findIndex((x) => x.id === state.selected.id) : -1;
+  i = i < 0 ? (dir > 0 ? 0 : items.length - 1) : clamp(i + dir, 0, items.length - 1);
+  select(list, items[i].id, true);
+}
+function act(name, list, id) {
+  const item = findItem(list, id);
+  if (!item) return;
+  if (name === 'delete') {
+    commit(() => { state[list] = state[list].filter((x) => x.id !== id); });
+    if (state.selected && state.selected.id === id) state.selected = null;
+    renderAll();
+    toast('Deleted. ⌘Z / Ctrl+Z to undo');
+  } else if (name === 'retime') {
+    if (!ready()) return;
+    const ms = nowMs();
+    commit(() => { findItem(list, id).ms = ms; });
+    toast(`Moved to ${fmtMs(ms)} ms`);
+  } else if (name === 'seek') {
+    seekMs(item.ms);
+  } else if (name === 'retry') {
+    if (!ready()) return;
+    const nid2 = nid(), ms = nowMs();
+    commit(() => state.scans.push({ id: nid2, ms, unit: item.unit, sku: item.sku, target: item.target }));
+    select('scans', nid2, false);
+    toast(`Retry of ${item.unit} logged at ${fmtMs(ms)} ms`, 'ok');
+  } else if (name === 'cycle') {
+    const options = list === 'scans' ? BAGS : TARGETS;
+    commit(() => { const x = findItem(list, id); x.target = options[(options.indexOf(x.target) + 1) % options.length]; });
+    toast(`Target ${findItem(list, id).target}`);
+  }
+}
+
+/* ---------- zones drawing ---------- */
+let drag = null;
+let hover = null;
+function videoRect() {
+  const W = stage.clientWidth, H = stage.clientHeight, vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return { x: 0, y: 0, w: W, h: H };
+  const s = Math.min(W / vw, H / vh);
+  return { x: (W - vw * s) / 2, y: (H - vh * s) / 2, w: vw * s, h: vh * s };
+}
+function toNorm(e) {
+  const b = overlay.getBoundingClientRect(), r = videoRect();
+  const x = (e.clientX - b.left - r.x) / r.w, y = (e.clientY - b.top - r.y) / r.h;
+  return { x: clamp(x, 0, 1), y: clamp(y, 0, 1), inside: x >= 0 && x <= 1 && y >= 0 && y <= 1 };
+}
+overlay.addEventListener('pointerdown', (e) => {
+  if (!ready()) return;
+  if (state.mode !== 'zones') { togglePlay(); return; }
+  const p = toNorm(e);
+  drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  overlay.setPointerCapture(e.pointerId);
+  scheduleDraw();
+});
+overlay.addEventListener('pointermove', (e) => {
+  if (state.mode !== 'zones' || !ready()) return;
+  const p = toNorm(e);
+  hover = p.inside ? p : null;
+  if (drag) { drag.x1 = p.x; drag.y1 = p.y; }
+  scheduleDraw();
+});
+overlay.addEventListener('pointerleave', () => { hover = null; scheduleDraw(); });
+overlay.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  const box = [round3(Math.min(d.x0, d.x1)), round3(Math.min(d.y0, d.y1)), round3(Math.max(d.x0, d.x1)), round3(Math.max(d.y0, d.y1))];
+  if (box[2] - box[0] < 0.01 || box[3] - box[1] < 0.01) { scheduleDraw(); return toast('Drag to draw a rectangle', 'warn'); }
+  const z = ZONES.find((x) => x.key === state.tool);
+  commit(() => { state.zones[z.key] = box; });
+  toast(`${z.name} set to [${box.join(', ')}]`, 'ok');
+  const next = ZONES[(ZONES.indexOf(z) + 1) % ZONES.length];
+  if (!state.zones[next.key]) setTool(next.key);
+});
+function setTool(key) { state.tool = key; renderZones(); renderComposer(); scheduleDraw(); }
+
+/* ---------- overlay ---------- */
+let drawQueued = false;
+function scheduleDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawOverlay); } }
+const SANS = getComputedStyle(document.body).fontFamily;
+const MONO = getComputedStyle(document.body).getPropertyValue('--mono').trim();
+function pillText(text, x, y, bg, fg) {
+  ctx.font = '600 12px ' + SANS;
+  const w = ctx.measureText(text).width + 12;
+  ctx.fillStyle = bg;
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, w, 20, 5); ctx.fill(); } else ctx.fillRect(x, y, w, 20);
+  ctx.fillStyle = fg;
+  ctx.fillText(text, x + 6, y + 14);
+  return w;
+}
+function drawOverlay() {
+  drawQueued = false;
+  const W = stage.clientWidth, H = stage.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) {
+    overlay.width = Math.round(W * dpr); overlay.height = Math.round(H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!video.videoWidth) return;
+  const r = videoRect();
+  const zm = state.mode === 'zones';
+  if (zm) {
+    ctx.strokeStyle = 'rgba(255,255,255,.09)';
+    ctx.fillStyle = 'rgba(255,255,255,.6)';
+    ctx.font = '10px ' + MONO;
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 10; i++) {
+      const x = Math.round(r.x + (r.w * i) / 10) + 0.5, y = Math.round(r.y + (r.h * i) / 10) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + r.h); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke();
+      ctx.fillText((i / 10).toFixed(1), x + 3, r.y + 12);
+      ctx.fillText((i / 10).toFixed(1), r.x + 4, y - 4);
+    }
+  }
+  for (const z of ZONES) {
+    const b = state.zones[z.key];
+    if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) continue;
+    const x = r.x + b[0] * r.w, y = r.y + b[1] * r.h, w = (b[2] - b[0]) * r.w, h = (b[3] - b[1]) * r.h;
+    const active = zm && state.tool === z.key;
+    ctx.globalAlpha = zm ? 1 : 0.6;
+    ctx.fillStyle = hexA(z.color, active ? 0.16 : zm ? 0.08 : 0.03);
+    ctx.fillRect(x, y, w, h);
+    ctx.setLineDash(zm ? [] : [7, 5]);
+    ctx.strokeStyle = z.color;
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    pillText(z.label, x + 5, y + 5, z.color, '#0a0d12');
+    ctx.globalAlpha = 1;
+  }
+  if (drag) {
+    const z = ZONES.find((q) => q.key === state.tool);
+    const x = r.x + Math.min(drag.x0, drag.x1) * r.w, y = r.y + Math.min(drag.y0, drag.y1) * r.h;
+    ctx.setLineDash([6, 4]); ctx.strokeStyle = z.color; ctx.lineWidth = 2;
+    ctx.fillStyle = hexA(z.color, 0.12);
+    ctx.fillRect(x, y, Math.abs(drag.x1 - drag.x0) * r.w, Math.abs(drag.y1 - drag.y0) * r.h);
+    ctx.strokeRect(x, y, Math.abs(drag.x1 - drag.x0) * r.w, Math.abs(drag.y1 - drag.y0) * r.h);
+    ctx.setLineDash([]);
+  }
+  if (zm && hover) {
+    const x = r.x + hover.x * r.w, y = r.y + hover.y * r.h;
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x + 0.5, r.y); ctx.lineTo(x + 0.5, r.y + r.h); ctx.moveTo(r.x, y + 0.5); ctx.lineTo(r.x + r.w, y + 0.5); ctx.stroke();
+    pillText(`${hover.x.toFixed(3)}, ${hover.y.toFixed(3)}`, Math.min(x + 10, r.x + r.w - 110), Math.max(y - 28, r.y + 4), 'rgba(10,13,18,.85)', '#e6ebf2');
+  }
+  if (!zm) {
+    const now = nowMs(), tol = Math.max(state.frameStep, 20);
+    let px = r.x + 10;
+    for (const e of sortedEvents()) {
+      if (Math.abs(e.ms - now) > tol) continue;
+      const text = `${e.kind.toUpperCase()} ${e.sku} · ${e.bag}${e.target !== e.bag ? ' (target ' + e.target + ')' : ''}`;
+      px += pillText(text, px, r.y + 10, isWrong(e) ? '#FF6B6B' : e.kind === 'place' ? '#8EA6FF' : '#C69BFF', '#0a0d12') + 6;
+    }
+    for (const s of sortedScans()) {
+      if (Math.abs(s.ms - now) > tol) continue;
+      px += pillText(`SCAN ${s.unit} ${s.sku} → ${s.target}`, px, r.y + 10, '#90EDB8', '#0a0d12') + 6;
+    }
+  }
+}
+new ResizeObserver(() => scheduleDraw()).observe(stage);
+
+/* ---------- rendering ---------- */
+function renderAll() {
+  renderFileInfo(); renderPills(); renderSession(); renderZones(); renderLists(); renderTimeline();
+  renderComposer(); renderValidation(); scheduleDraw();
+  $('#skuList').innerHTML = skuOptions().map((s) => `<option value="${esc(s)}"></option>`).join('');
+}
+function renderFileInfo() {
+  const f = state.file;
+  $('#fileInfo').innerHTML = f
+    ? `<b title="${esc(f.name)}">${esc(f.name)}</b><span>${fmtSize(f.size)}</span>` +
+      (ready() ? `<span class="mono">${fmtClock(durationMs())}</span><span class="mono">${video.videoWidth}×${video.videoHeight}</span>` : '') +
+      (state.origin ? `<span class="mono" title="First frame presentation time, subtracted from every timestamp">origin +${Math.round(state.origin * 1000)} ms</span>` : '')
+    : '<span>No recording loaded</span>';
+}
+function renderPills() {
+  const sp = $('#savePill');
+  sp.hidden = !state.file || !state.savedAt;
+  if (state.savedAt) sp.textContent = 'Autosaved ' + state.savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function renderHash() {
+  const h = state.hash, pill = $('#hashPill'), line = $('#hashLine');
+  pill.hidden = h.status === 'idle';
+  pill.className = 'pill' + (h.status === 'done' ? ' ok' : h.status === 'error' ? ' err' : '');
+  if (h.status === 'running') {
+    const pct = Math.round(h.progress * 100);
+    pill.innerHTML = `SHA-256 <span class="bar"><i style="width:${pct}%"></i></span> ${pct}%`;
+    line.innerHTML = `<span>Hashing the loaded file locally</span><span class="bar"><i style="width:${pct}%"></i></span><span class="mono">${pct}%</span>`;
+  } else if (h.status === 'done') {
+    const match = state.meta.source_sha256 === h.hex;
+    pill.textContent = 'SHA-256 ✓';
+    line.innerHTML = `<span class="mono" title="${h.hex}">computed ${h.hex.slice(0, 12)}…${h.hex.slice(-6)}</span>` +
+      (match ? '<span style="color:var(--ok)">matches</span>' : '<span style="color:var(--wrong)">differs</span> <button class="btn sm" data-usehash>Use computed</button>');
+  } else if (h.status === 'error') {
+    pill.textContent = 'SHA-256 failed';
+    line.innerHTML = `<span class="note err">Could not hash in the browser (${esc(h.msg || 'unknown error')}). Paste the value from plan.json.</span>`;
+  } else {
+    line.innerHTML = '<span class="note">Load a video to compute its SHA-256 locally.</span>';
+  }
+}
+function setVal(el, v) { if (document.activeElement !== el) el.value = v; }
+function renderSession() {
+  const m = state.meta;
+  setVal($('#fClip'), m.clip); setVal($('#fSession'), m.session); setVal($('#fSha'), m.source_sha256);
+  $('#fSource').value = m.label_source;
+  setVal($('#fOrderA'), state.orders.A.join(', ')); setVal($('#fOrderB'), state.orders.B.join(', '));
+  const inv = involvedOrders();
+  for (const b of BAGS) {
+    const cb = $(`[data-clean="${b}"]`);
+    cb.checked = m.clean_orders.includes(b);
+    $('#tg' + b).classList.toggle('locked', inv.has(b));
+    $('#tg' + b).title = inv.has(b) ? `Order ${b} is involved in a wrong placement and cannot be clean` : '';
+  }
+  $('#cleanNote').className = 'note' + (inv.size ? ' warn' : '');
+  $('#cleanNote').textContent = inv.size
+    ? `Order ${[...inv].sort().join(' and ')} ${inv.size > 1 ? 'are' : 'is'} involved in an error and cannot be clean.`
+    : 'List only genuinely correct orders. A corrected swap is not clean.';
+  const notes = {
+    provisional: 'Use provisional unless independent human review is complete.',
+    independent: 'Only after independent human review. A declaration by itself cannot establish independence.',
+    simulated: 'Accepted only for fixture plans with simulated input.',
+  };
+  $('#sourceNote').textContent = notes[m.label_source] || '';
+  renderHash();
+}
+function buildZones() {
+  $('#zoneList').innerHTML = ZONES.map((z) => `<div class="zone" style="--zc:${z.color}" data-zone="${z.key}">
+      <div class="zone-head"><span class="sw"></span><b>${z.name}</b><span class="zstatus"></span><kbd>${z.hot.toUpperCase()}</kbd>
+        <button class="btn sm" data-draw="${z.key}">Draw</button></div>
+      <div class="zone-grid">${['left', 'top', 'right', 'bottom'].map((n, i) => `<label>${n}<input type="number" step="0.001" min="0" max="1" data-zi="${i}"></label>`).join('')}</div>
+    </div>`).join('');
+}
+function renderZones() {
+  for (const z of ZONES) {
+    const el = $(`[data-zone="${z.key}"]`), b = state.zones[z.key];
+    const others = ZONES.filter((o) => o !== z).map((o) => state.zones[o.key]).filter(validBox);
+    const [cls, text] = !b ? ['none', 'not drawn'] : !validBox(b) ? ['bad', 'invalid']
+      : others.some((o) => overlap(b, o) > 0) ? ['bad', 'overlaps'] : ['ok', 'ok'];
+    const st = el.querySelector('.zstatus');
+    st.className = 'zstatus ' + cls;
+    st.textContent = text;
+    el.classList.toggle('active', state.mode === 'zones' && state.tool === z.key);
+    $$('[data-zi]', el).forEach((inp, i) => setVal(inp, b && Number.isFinite(b[i]) ? b[i] : ''));
+  }
+}
+function mainHtml(list, x) {
+  if (list === 'events') {
+    return `<div class="r-main"><span class="r-ms">${fmtMs(x.ms)}</span><span class="kind kind-${esc(x.kind)}">${esc(x.kind)}</span>` +
+      `<span class="r-sku">${esc(x.sku)}</span><span class="r-bags">in <span class="bagchip ${esc(x.bag)}">${esc(x.bag)}</span>` +
+      `for <span class="bagchip ${esc(x.target)}">${esc(x.target)}</span></span>${isWrong(x) ? '<span class="flag">wrong</span>' : ''}</div>`;
+  }
+  return `<div class="r-main"><span class="r-ms">${fmtMs(x.ms)}</span><span class="kind kind-scan">scan</span><span class="unit">${esc(x.unit)}</span>` +
+    `<span class="r-sku">${esc(x.sku)}</span><span class="r-bags">for <span class="bagchip ${esc(x.target)}">${esc(x.target)}</span></span></div>`;
+}
+const opts = (values, cur) => values.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v}</option>`).join('');
+function editorHtml(list, x) {
+  if (list === 'events') {
+    return `<div class="editor">
+      <label>ms<input data-field="ms" type="number" step="1" min="0" value="${esc(x.ms)}"></label>
+      <label>kind<select data-field="kind">${opts(['place', 'remove'], x.kind)}</select></label>
+      <label>sku<input data-field="sku" list="skuList" value="${esc(x.sku)}" spellcheck="false" autocomplete="off"></label>
+      <label>bag<select data-field="bag">${opts(BAGS, x.bag)}</select></label>
+      <label class="wide">target<select data-field="target">${opts(TARGETS, x.target)}</select></label>
+      <div class="ed-actions"><button class="btn sm" data-act="seek">Seek</button><button class="btn sm" data-act="retime" title="M">Set to current ms</button><button class="btn sm danger" data-act="delete" title="Delete">Delete</button></div>
+    </div>`;
+  }
+  return `<div class="editor">
+    <label>ms<input data-field="ms" type="number" step="1" min="0" value="${esc(x.ms)}"></label>
+    <label>unit<input data-field="unit" value="${esc(x.unit)}" spellcheck="false" autocomplete="off"></label>
+    <label>sku<input data-field="sku" list="skuList" value="${esc(x.sku)}" spellcheck="false" autocomplete="off"></label>
+    <label class="wide">target<select data-field="target">${opts(BAGS, x.target)}</select></label>
+    <div class="ed-actions"><button class="btn sm" data-act="seek">Seek</button><button class="btn sm" data-act="retry" title="Same unit and product at the current ms">Retry now</button><button class="btn sm" data-act="retime" title="M">Set to current ms</button><button class="btn sm danger" data-act="delete">Delete</button></div>
+  </div>`;
+}
+const rowClass = (list, x) => `row ${list === 'events' && isWrong(x) ? 'wrong' : ''} ${state.selected && state.selected.list === list && state.selected.id === x.id ? 'sel' : ''}`;
+function rowHtml(list, x) {
+  const sel = state.selected && state.selected.list === list && state.selected.id === x.id;
+  return `<div class="${rowClass(list, x)}" data-list="${list}" data-id="${x.id}" ${sel ? 'data-editor="1"' : ''}>${mainHtml(list, x)}${sel ? editorHtml(list, x) : ''}</div>`;
+}
+function renderList(list) {
+  const box = $(list === 'events' ? '#eventList' : '#scanList');
+  const items = displayed(list);
+  if (!items.length) {
+    box.innerHTML = list === 'events'
+      ? '<div class="empty">No events yet.<br>Pause on the frame where an item is released into or lifted out of a bag, then press <kbd>P</kbd> or <kbd>R</kbd>.</div>'
+      : '<div class="empty">No scans yet.<br>Pause where the isolated packet is on the scan pad and the hand is clear, then press <kbd>S</kbd>.</div>';
+    return;
+  }
+  const sel = state.selected && state.selected.list === list ? state.selected.id : null;
+  const keep = sel != null ? box.querySelector(`.row[data-id="${sel}"][data-editor="1"]`) : null;
+  const idx = items.findIndex((x) => x.id === sel);
+  if (keep && idx >= 0) {
+    // Rebuild around the open editor so focus and typing in it survive re-renders.
+    [...box.children].forEach((el) => { if (el !== keep) el.remove(); });
+    keep.insertAdjacentHTML('beforebegin', items.slice(0, idx).map((x) => rowHtml(list, x)).join(''));
+    keep.insertAdjacentHTML('afterend', items.slice(idx + 1).map((x) => rowHtml(list, x)).join(''));
+    const x = items[idx];
+    keep.className = rowClass(list, x);
+    keep.querySelector('.r-main').outerHTML = mainHtml(list, x);
+    $$('[data-field]', keep).forEach((el) => setVal(el, x[el.dataset.field]));
+  } else {
+    box.innerHTML = items.map((x) => rowHtml(list, x)).join('');
+  }
+}
+function renderLists() {
+  renderList('events'); renderList('scans');
+  $('#cEvents').textContent = state.events.length;
+  $('#cScans').textContent = state.scans.length;
+  const wrong = state.events.filter(isWrong).length;
+  $('#evSummary').innerHTML = state.events.length
+    ? `${state.events.length} events${wrong ? ` · <span style="color:var(--wrong)">${wrong} wrong bag</span>` : ''}`
+    : 'Place and remove, as physically observed';
+  $$('[data-sort]').forEach((b) => { b.textContent = state.sortDesc ? 'ms ↓' : 'ms ↑'; });
+}
+function niceStep(totalMs) {
+  for (const s of [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000]) if (totalMs / s <= 10) return s;
+  return 1200000;
+}
+function renderTimeline() {
+  const D = durationMs();
+  const ticks = $('#tlTicks'), ruler = $('#tlRuler');
+  if (!D) { ticks.innerHTML = ''; ruler.innerHTML = ''; return; }
+  const pct = (ms) => clamp((ms / D) * 100, 0, 100);
+  const sel = state.selected;
+  const isSel = (list, id) => (sel && sel.list === list && sel.id === id ? ' sel' : '');
+  ticks.innerHTML =
+    sortedScans().map((s) => `<i class="tick t-scan${isSel('scans', s.id)}" style="left:${pct(s.ms)}%" data-list="scans" data-id="${s.id}" title="${fmtMs(s.ms)} ms · scan ${esc(s.unit)} ${esc(s.sku)} for ${esc(s.target)}"></i>`).join('') +
+    sortedEvents().map((e) => `<i class="tick t-${esc(e.kind)}${isWrong(e) ? ' t-wrong' : ''}${isSel('events', e.id)}" style="left:${pct(e.ms)}%" data-list="events" data-id="${e.id}" title="${fmtMs(e.ms)} ms · ${esc(e.kind)} ${esc(e.sku)} in ${esc(e.bag)} for ${esc(e.target)}${isWrong(e) ? ' · WRONG BAG' : ''}"></i>`).join('');
+  const step = niceStep(D);
+  let html = '';
+  for (let t = 0; t <= D; t += step) html += `<span style="left:${pct(t)}%">${step < 1000 ? (t / 1000).toFixed(1) : Math.round(t / 1000)}s</span>`;
+  ruler.innerHTML = html;
+}
+function renderComposer() {
+  const c = $('#composer'), d = state.draft;
+  if (!d) {
+    c.className = 'card composer idle';
+    c.innerHTML = state.mode === 'zones'
+      ? `<span class="hint">Drawing <b style="color:${ZONES.find((z) => z.key === state.tool).color}">${ZONES.find((z) => z.key === state.tool).name}</b></span>` +
+        '<span class="hint"><kbd>A</kbd><kbd>B</kbd><kbd>S</kbd> choose</span><span class="hint">drag on the video to draw</span><span class="hint"><kbd>Z</kbd> back to events</span>'
+      : (ready()
+        ? '<span class="hint"><kbd>P</kbd> place</span><span class="hint"><kbd>R</kbd> remove</span><span class="hint"><kbd>S</kbd> scan</span><span class="hint"><kbd>Space</kbd> play</span><span class="hint"><kbd>,</kbd><kbd>.</kbd> frame</span><span class="hint"><kbd>Z</kbd> zones</span><span class="hint"><kbd>?</kbd> all shortcuts</span>'
+        : '<span class="hint">Load a recording to start. Press <kbd>?</kbd> for shortcuts.</span>');
+    return;
+  }
+  c.className = 'card composer';
+  const steps = draftSteps(d);
+  const cls = (s) => (s === d.step ? 'active' : steps.indexOf(s) > steps.indexOf(d.step) ? 'pending' : 'done');
+  const chip = (step, value, label, key, extra = '') =>
+    `<button class="chip ${extra} ${d[step] === value ? 'on' : ''}" data-pick="${step}" data-value="${esc(value)}">${key ? `<kbd>${key}</kbd>` : ''}${esc(label)}</button>`;
+  let html = `<span class="draft-head ${d.kind}">${d.kind === 'scan' ? 'SCAN ' + esc(d.unit) : d.kind.toUpperCase()}<span class="mono">${fmtMs(d.ms)} ms</span></span>`;
+  if (d.type === 'event') {
+    html += `<span class="step ${cls('bag')}"><label>Bag</label>${chip('bag', 'A', 'A', 'A', 'c-A')}${chip('bag', 'B', 'B', 'B', 'c-B')}</span><span class="sep">›</span>`;
+  }
+  const inBag = d.type === 'event' && d.bag ? bagContents(d.bag, d.ms) : [];
+  const skus = skuOptions();
+  html += `<span class="step ${cls('sku')}"><label>SKU</label>` +
+    skus.slice(0, 9).map((s, i) => chip('sku', s, s, String(i + 1), (s === d.suggest ? 'suggest ' : '') + (inBag.includes(s) ? 'inbag' : ''))).join('') +
+    (d.type === 'scan' ? chip('sku', '?', '?', '0') : '') +
+    `<input class="free" id="skuFree" placeholder="/ type SKU ↵" list="skuList" spellcheck="false" autocomplete="off" value="${d.sku && !skus.slice(0, 9).includes(d.sku) && d.sku !== '?' ? esc(d.sku) : ''}">` +
+    (d.suggest && d.step === 'sku' ? `<span class="hint" style="color:var(--muted)"><kbd>↵</kbd> ${esc(d.suggest)}</span>` : '') + '</span><span class="sep">›</span>';
+  const tOpts = d.type === 'scan' ? [['A', 'A', 'A'], ['B', 'B', 'B']] : [['A', 'A', 'A'], ['B', 'B', 'B'], ['extra', 'extra', 'E'], ['unknown', 'unknown', 'U']];
+  html += `<span class="step ${cls('target')}"><label>Target</label>${tOpts.map(([v, l, k]) => chip('target', v, l, k, 'c-' + v)).join('')}</span>`;
+  html += '<span class="spacer"></span><span class="hint" style="color:var(--faint)"><kbd>⌫</kbd> back <kbd>Esc</kbd> cancel</span>';
+  c.innerHTML = html;
+}
+function renderValidation() {
+  const items = validate();
+  const errs = items.filter((i) => i.level === 'error'), warns = items.filter((i) => i.level === 'warn');
+  const tErr = errs.filter((i) => i.scope === 'truth').length, pErr = errs.filter((i) => i.scope === 'patch').length;
+  $('#exportTruth').classList.toggle('has-errors', tErr > 0);
+  $('#exportPatch').classList.toggle('has-errors', pErr > 0);
+  $('#exportTruth').title = tErr ? `truth.json has ${tErr} validation error(s)` : 'Download truth labels';
+  $('#exportPatch').title = pErr ? `plan.patch.json has ${pErr} validation error(s)` : 'Download zones and scans';
+  $('#valSummary').innerHTML =
+    (errs.length ? `<span class="pill err">${errs.length} error${errs.length > 1 ? 's' : ''}</span> ` : '') +
+    (warns.length ? `<span class="pill warn">${warns.length} warning${warns.length > 1 ? 's' : ''}</span>` : '') +
+    (!errs.length && !warns.length ? '<span class="pill ok">ready to export</span>' : '');
+  const scopeName = { truth: 'truth', patch: 'patch', plan: 'plan' };
+  $('#valList').innerHTML = items.length
+    ? items.map((it, i) => `<div class="vitem ${it.level} ${it.ref || it.tab ? 'link' : ''}" data-vi="${i}"><span class="lv"></span><span class="scope">${scopeName[it.scope]}</span><span class="msg">${esc(it.msg)}</span>${it.action === 'useHash' ? '<button class="btn sm" data-usehash>Use computed</button>' : ''}</div>`).join('')
+    : '<div class="val-ok">truth.json and plan.patch.json pass every check this page can run.</div>';
+  renderValidation.items = items;
+}
+function renderPlay() { $('#bPlay').textContent = video.paused ? '▶' : '❚❚'; }
+
+let lastShown = null;
+function frameLoop() {
+  const ms = nowMs();
+  const exact = hasRvfc && state.fresh;
+  const key = ms + '|' + exact;
+  if (key !== lastShown) {
+    lastShown = key;
+    $('#timeMs').textContent = fmtMs(ms);
+    $('#timeClock').textContent = fmtClock(ms);
+    const tag = $('#timeTag');
+    tag.textContent = exact ? 'frame' : 'approx';
+    tag.classList.toggle('exact', exact);
+    const D = durationMs();
+    const p = D ? clamp((ms / D) * 100, 0, 100) : 0;
+    $('#tlHead').style.left = p + '%';
+    $('#tlProgress').style.width = p + '%';
+    if (state.mode === 'events') scheduleDraw();
+  }
+  requestAnimationFrame(frameLoop);
+}
+
+/* ---------- mode / tabs / dialogs / toasts ---------- */
+function setMode(m) {
+  state.mode = m;
+  document.body.className = 'mode-' + m;
+  $('#modeEvents').classList.toggle('on', m === 'events');
+  $('#modeZones').classList.toggle('on', m === 'zones');
+  state.draft = null; drag = null; hover = null;
+  setTab(m === 'zones' ? 'zones' : 'events');
+  renderZones(); renderComposer(); scheduleDraw();
+}
+function setTab(t) {
+  state.tab = t;
+  $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  $$('.tab-body').forEach((b) => { b.hidden = b.dataset.body !== t; });
+}
+let modal = null;
+function ask({ title, body, confirm = 'OK', cancel = 'Cancel' }) {
+  return new Promise((resolve) => {
+    const m = $('#dialog');
+    $('#dlgTitle').textContent = title;
+    $('#dlgBody').innerHTML = body;
+    $('#dlgOk').textContent = confirm;
+    $('#dlgNo').textContent = cancel;
+    m.hidden = false;
+    const done = (v) => { m.hidden = true; modal = null; $('#dlgOk').onclick = $('#dlgNo').onclick = null; resolve(v); };
+    modal = { close: () => done(false) };
+    $('#dlgOk').onclick = () => done(true);
+    $('#dlgNo').onclick = () => done(false);
+    $('#dlgOk').focus();
+  });
+}
+function toggleHelp(force) {
+  const h = $('#help');
+  const show = force != null ? force : h.hidden;
+  h.hidden = !show;
+  modal = show ? { close: () => toggleHelp(false) } : null;
+}
+function toast(msg, kind = 'info', ms = 2600) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('#toasts').append(el);
+  while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+  setTimeout(() => el.remove(), ms);
+}
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown', (e) => {
+  if (modal) {
+    if (e.key === 'Escape' || (e.key === '?' && !$('#help').hidden)) { e.preventDefault(); modal.close(); }
+    return;
+  }
+  const t = e.target;
+  if (t.matches && t.matches('input, select, textarea, [contenteditable="true"]')) {
+    if (e.key === 'Escape') t.blur();
+    return;
+  }
+  const mod = e.metaKey || e.ctrlKey;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (mod && k === 'y') { e.preventDefault(); redo(); return; }
+  if (mod || e.altKey) return;
+  if (e.key === '?') { e.preventDefault(); toggleHelp(true); return; }
+  if (state.draft && draftKey(e)) { e.preventDefault(); return; }
+  let handled = true;
+  switch (k) {
+    case ' ': case 'k': togglePlay(); break;
+    case ',': case '<': stepFrame(-1); break;
+    case '.': case '>': stepFrame(1); break;
+    case 'ArrowLeft': if (e.shiftKey) jump(-1000); else stepFrame(-1); break;
+    case 'ArrowRight': if (e.shiftKey) jump(1000); else stepFrame(1); break;
+    case 'j': jump(-1000); break;
+    case 'l': jump(1000); break;
+    case '[': nudgeSpeed(-1); break;
+    case ']': nudgeSpeed(1); break;
+    case 'Home': if (ready()) seekTime(0); break;
+    case 'End': if (ready()) seekTime(video.duration); break;
+    case 'z': setMode(state.mode === 'zones' ? 'events' : 'zones'); break;
+    case 'ArrowUp': moveSelection(-1); break;
+    case 'ArrowDown': moveSelection(1); break;
+    case 'Escape': if (state.selected) { state.selected = null; renderLists(); renderTimeline(); } break;
+    default: handled = false;
+  }
+  if (!handled && state.mode === 'zones') {
+    const z = ZONES.find((q) => q.hot === k);
+    if (z) { setTool(z.key); handled = true; }
+  } else if (!handled) {
+    handled = true;
+    const sel = state.selected;
+    if (k === 'p') startDraft('event', 'place');
+    else if (k === 'r') startDraft('event', 'remove');
+    else if (k === 's') startDraft('scan');
+    else if (k === 't' && sel) act('cycle', sel.list, sel.id);
+    else if (k === 'm' && sel) act('retime', sel.list, sel.id);
+    else if ((k === 'Delete' || k === 'Backspace') && sel) act('delete', sel.list, sel.id);
+    else handled = false;
+  }
+  if (handled) e.preventDefault();
+});
+
+/* ---------- wiring ---------- */
+$('#videoInput').addEventListener('change', (e) => { if (e.target.files[0]) loadVideo(e.target.files[0]); e.target.value = ''; });
+$('#jsonInput').addEventListener('change', (e) => { loadJsonFiles([...e.target.files]); e.target.value = ''; });
+for (const id of ['openVideo', 'dropVideo']) $('#' + id).addEventListener('click', () => $('#videoInput').click());
+for (const id of ['openJson', 'dropJson']) $('#' + id).addEventListener('click', () => $('#jsonInput').click());
+window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dragging'); });
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+window.addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files); });
+
+$('#modeEvents').addEventListener('click', () => setMode('events'));
+$('#modeZones').addEventListener('click', () => setMode('zones'));
+$('#helpBtn').addEventListener('click', () => toggleHelp(true));
+$('#help').addEventListener('click', (e) => { if (e.target.id === 'help' || e.target.closest('[data-close]')) toggleHelp(false); });
+$('#exportTruth').addEventListener('click', () => exportFile('truth'));
+$('#exportPatch').addEventListener('click', () => exportFile('patch'));
+$('#bPlay').addEventListener('click', togglePlay);
+$('#bStart').addEventListener('click', () => ready() && seekTime(0));
+$('#bBackFrame').addEventListener('click', () => stepFrame(-1));
+$('#bFwdFrame').addEventListener('click', () => stepFrame(1));
+$('#bBackSec').addEventListener('click', () => jump(-1000));
+$('#bFwdSec').addEventListener('click', () => jump(1000));
+$('#speeds').addEventListener('click', (e) => { const b = e.target.closest('[data-speed]'); if (b) setSpeed(+b.dataset.speed); });
+$('#frameStep').addEventListener('change', (e) => {
+  const v = Math.round(+e.target.value);
+  if (v >= 1 && v <= 1000) { state.frameStep = v; scheduleSave(); } else e.target.value = state.frameStep;
+});
+$$('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$$('[data-sort]').forEach((b) => b.addEventListener('click', () => { state.sortDesc = !state.sortDesc; renderLists(); }));
+$('#valHead').addEventListener('click', () => {
+  const l = $('#valList');
+  l.classList.toggle('collapsed');
+  $('#valCaret').textContent = l.classList.contains('collapsed') ? '▸' : '▾';
+});
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-usehash]')) {
+    e.stopPropagation();
+    if (state.hash.status === 'done') commit(() => { state.meta.source_sha256 = state.hash.hex; });
+    return;
+  }
+  const vi = e.target.closest('[data-vi]');
+  if (vi) {
+    const it = renderValidation.items[+vi.dataset.vi];
+    if (it && it.ref) select(it.ref.list, it.ref.id, true);
+    else if (it && it.tab) setTab(it.tab);
+  }
+});
+
+$('#composer').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (b) pick(b.dataset.pick, b.dataset.value);
+});
+$('#composer').addEventListener('keydown', (e) => {
+  if (e.target.id !== 'skuFree') return;
+  e.stopPropagation();
+  if (e.key === 'Enter') { e.preventDefault(); pick('sku', e.target.value); }
+  else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); }
+});
+
+for (const list of ['events', 'scans']) {
+  const box = $(list === 'events' ? '#eventList' : '#scanList');
+  box.addEventListener('click', (e) => {
+    const row = e.target.closest('.row');
+    if (!row) return;
+    const a = e.target.closest('[data-act]');
+    if (a) { act(a.dataset.act, list, +row.dataset.id); return; }
+    if (e.target.closest('.editor')) return;
+    select(list, +row.dataset.id, true);
+  });
+  box.addEventListener('change', (e) => {
+    const f = e.target.dataset.field;
+    if (!f) return;
+    const id = +e.target.closest('.row').dataset.id;
+    const item = findItem(list, id);
+    if (!item) return;
+    let v = e.target.value;
+    if (f === 'ms') {
+      v = Number(v);
+      if (!Number.isInteger(v) || v < 0) { toast('Time must be a nonnegative integer in ms', 'warn'); e.target.value = item.ms; return; }
+    } else if (f === 'sku' || f === 'unit') v = v.trim();
+    commit(() => { findItem(list, id)[f] = v; });
+  });
+}
+
+$('#zoneList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-draw]');
+  if (b) { if (state.mode !== 'zones') setMode('zones'); setTool(b.dataset.draw); }
+});
+$('#zoneList').addEventListener('change', (e) => {
+  const i = e.target.dataset.zi;
+  if (i == null) return;
+  const key = e.target.closest('[data-zone]').dataset.zone;
+  const v = e.target.value === '' ? NaN : Number(e.target.value);
+  commit(() => {
+    const box = Array.isArray(state.zones[key]) ? state.zones[key].slice() : [NaN, NaN, NaN, NaN];
+    box[+i] = v;
+    state.zones[key] = box.map((x) => (Number.isFinite(x) ? x : null));
+  });
+});
+$('#tlTrack').addEventListener('pointerdown', (e) => {
+  if (!ready()) return;
+  const tick = e.target.closest('.tick');
+  if (tick) { select(tick.dataset.list, +tick.dataset.id, true); return; }
+  const track = e.currentTarget;
+  const seekAt = (ev) => {
+    const b = track.getBoundingClientRect();
+    seekMs(Math.round(clamp((ev.clientX - b.left) / b.width, 0, 1) * durationMs()));
+  };
+  seekAt(e);
+  track.setPointerCapture(e.pointerId);
+  const move = (ev) => seekAt(ev);
+  const up = () => { track.removeEventListener('pointermove', move); track.removeEventListener('pointerup', up); };
+  track.addEventListener('pointermove', move);
+  track.addEventListener('pointerup', up);
+});
+$('#tlTrack').addEventListener('mousemove', (e) => {
+  const D = durationMs(), tip = $('#tlHover');
+  if (!D) { tip.style.display = 'none'; return; }
+  const b = e.currentTarget.getBoundingClientRect();
+  const f = clamp((e.clientX - b.left) / b.width, 0, 1);
+  tip.style.display = 'block';
+  tip.style.left = f * 100 + '%';
+  tip.textContent = fmtMs(Math.round(f * D)) + ' ms';
+});
+$('#tlTrack').addEventListener('mouseleave', () => { $('#tlHover').style.display = 'none'; });
+
+const metaField = (id, key) => $(id).addEventListener('change', (e) => commit(() => { state.meta[key] = e.target.value.trim(); }));
+metaField('#fClip', 'clip');
+metaField('#fSession', 'session');
+$('#fSha').addEventListener('change', (e) => commit(() => { state.meta.source_sha256 = e.target.value.trim().toLowerCase(); }));
+$('#fSource').addEventListener('change', (e) => commit(() => { state.meta.label_source = e.target.value; }));
+$$('[data-clean]').forEach((cb) => cb.addEventListener('change', (e) => {
+  const b = e.target.dataset.clean;
+  if (e.target.checked && involvedOrders().has(b)) {
+    e.target.checked = false;
+    toast(`Order ${b} is involved in a wrong placement and cannot be clean`, 'error', 4200);
+    return;
+  }
+  commit(() => {
+    const set = new Set(state.meta.clean_orders);
+    if (e.target.checked) set.add(b); else set.delete(b);
+    state.meta.clean_orders = BAGS.filter((x) => set.has(x));
+  });
+}));
+for (const b of BAGS) {
+  $('#fOrder' + b).addEventListener('change', (e) => commit(() => {
+    state.orders[b] = e.target.value.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+  }));
+}
+
+// Debug hook for automated checks; read-only use.
+window.__checkmate = { state, validate, truthObject, patchObject, createSha256, hashBlob, nowMs, durationMs };
+
+buildZones();
+setSpeed(1);
+renderAll();
+renderPlay();
+requestAnimationFrame(frameLoop);
+})();
+</script>
+</body>
+</html>
