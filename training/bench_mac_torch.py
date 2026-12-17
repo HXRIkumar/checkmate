@@ -33,7 +33,10 @@ def torch_rows(path, runs):
     import torch
 
     rows = []
-    model = torch.jit.load(str(path), map_location="cpu").eval()
+    # TorchScript bakes CPU-side anchor constants and cannot move to MPS; use the checkpoint.
+    from ultralytics import YOLO
+
+    model = YOLO(str(path)).model.fuse().eval()
     for device in ("mps", "cpu"):
         if device == "mps" and not torch.backends.mps.is_available():
             continue
@@ -49,7 +52,7 @@ def torch_rows(path, runs):
                 rows.append(
                     {
                         "backend": f"PyTorch {device.upper()}",
-                        "model": "TorchScript",
+                        "model": "PyTorch checkpoint (fused)",
                         "precision": "FP16" if half else "FP32",
                         "batch": batch,
                         "ms_p50": round(p50, 2),
@@ -61,11 +64,11 @@ def torch_rows(path, runs):
     return rows
 
 
-def coreml_rows(path, runs):
+def coreml_rows(path, runs, units_list=("ALL", "CPU_AND_NE", "CPU_AND_GPU", "CPU_ONLY")):
     import coremltools as ct
 
     rows = []
-    for units in ("ALL", "CPU_AND_NE", "CPU_AND_GPU", "CPU_ONLY"):
+    for units in units_list:
         t = time.perf_counter()
         model = ct.models.MLModel(str(path), compute_units=getattr(ct.ComputeUnit, units))
         load = time.perf_counter() - t
@@ -100,14 +103,16 @@ def main():
     ap.add_argument("models", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--runs", type=int, default=60)
+    ap.add_argument("--skip-torch", action="store_true")
+    ap.add_argument("--units", nargs="*", default=["ALL", "CPU_AND_NE", "CPU_AND_GPU", "CPU_ONLY"])
     args = ap.parse_args()
     rows = []
-    script = next(args.models.glob("*.torchscript"), None)
-    if script:
+    script = next(args.models.glob("*.pt"), None)
+    if script and not args.skip_torch:
         rows += torch_rows(script, args.runs)
     package = next(args.models.glob("*.mlpackage"), None)
     if package:
-        rows += coreml_rows(package, args.runs)
+        rows += coreml_rows(package, args.runs, args.units)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps({"machine": platform.platform(), "input": "3x384x640", "rows": rows}, indent=2)

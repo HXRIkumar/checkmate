@@ -101,8 +101,19 @@ def quantize_int8(src, dst, n=64):
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
     pre = Path(dst).with_suffix(".pre.onnx")
-    quant_pre_process(str(src), str(pre))
+    quant_pre_process(str(src), str(pre), skip_symbolic_shape=True)
     name = ort.InferenceSession(str(src), providers=["CPUExecutionProvider"]).get_inputs()[0].name
+    import onnx
+
+    # The YOLO head concatenates box coordinates (0..640 px) and class scores (0..1) into one
+    # tensor; one per-tensor activation scale then rounds every score to zero (measured: 0
+    # detections). Keep the head's decode tail (DFL, anchors, sigmoid, concat) in float and
+    # quantize only the convolution stacks.
+    head = [
+        n.name
+        for n in onnx.load(str(pre)).graph.node
+        if n.name.startswith("/model.23/") and not ("/cv2." in n.name or "/cv3." in n.name)
+    ]
     quantize_static(
         str(pre),
         str(dst),
@@ -112,8 +123,7 @@ def quantize_int8(src, dst, n=64):
         weight_type=QuantType.QInt8,
         activation_type=QuantType.QUInt8,
         calibrate_method=CalibrationMethod.MinMax,
-        # Keep the detection head's final layers in float: box regression is precision-sensitive.
-        nodes_to_exclude=[],
+        nodes_to_exclude=head,
     )
     pre.unlink(missing_ok=True)
     return dst
@@ -143,10 +153,28 @@ def machine():
     return info
 
 
+def static_copy(src, dst, batch=1):
+    """Pin dynamic dims (batch, height, width). CoreML EP cannot compile dynamic shapes."""
+    import onnx
+    from onnxruntime.tools.onnx_model_utils import fix_output_shapes, make_dim_param_fixed
+
+    model = onnx.load(str(src))
+    for name, value in (("batch", batch), ("height", 384), ("width", 640)):
+        make_dim_param_fixed(model.graph, name, value)
+    fix_output_shapes(model)
+    onnx.save(model, str(dst))
+    return dst
+
+
 def run(model, out, int8=True):
     model = Path(model)
-    rows = bench_onnx(model, "CPU", label="FP32")
-    rows += bench_onnx(model, "CoreML", label="FP32 graph (CoreML may run FP16)")
+    fixed = model.with_name(model.stem + "-static.onnx")
+    if not fixed.is_file():
+        static_copy(model, fixed)
+    rows = bench_onnx(model, "CPU", label="FP32 dynamic shape")
+    rows += bench_onnx(fixed, "CPU", batches=(1,), label="FP32 static 1x3x384x640")
+    rows += bench_onnx(model, "CoreML", label="FP32 dynamic shape")
+    rows += bench_onnx(fixed, "CoreML", batches=(1,), label="FP32 static 1x3x384x640")
     if int8:
         q = model.with_name(model.stem + "-int8.onnx")
         if not q.is_file():

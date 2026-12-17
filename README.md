@@ -67,11 +67,47 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
 
 ## Results — SIMULATED locked test split
 
-RESULTS_PLACEHOLDER
+20 clips from 2 simulated sessions never used during development (117 labelled units, 18 wrong
+placements, 16 clean orders). System frozen and tagged (`sim-frozen-v1`) before the run.
+Brackets: Wilson 95% intervals. Full tables, protocol and failure analysis:
+[docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
 
-## Hardware benchmarks (detector, 3×384×640)
+| Method (same clips, labels, rules) | Wrong-placement recall | Alert precision | Clean orders with a false alert | Corrections recognised | Unit decisions matching labels |
+| --- | --- | --- | --- | --- | --- |
+| Scan-only (counts) | 0/18 | — | — | — | CLASSICAL_SCANONLY_README |
+| Classical baseline (foreground + SIFT) | CLASSICAL_APPEAR_README |
+| **Learned (YOLO11n + ByteTrack + binder)** | **16/18** [67–97%] | **16/16** [81–100%] | **0/16** | 6/10 | **100/116** [79–91%] |
+| Oracle boxes (perception upper bound) | 15/18 | 15/15 | 0/16 | 7/10 | 99/116 |
 
-BENCH_PLACEHOLDER
+- **Never reported a wrong placement as correct**; never showed "verified" while a labelled error
+  was open. Every non-matching decision is an abstention or a correction that was made but not
+  seen (alert stays open — the safe direction).
+- The two missed wrong placements are the deliberately **hidden** releases: unobservable by
+  construction, answered with a check.
+- **Scan → packet association 114/114.** Frame level: package P/R 99.9%/99.6%, IDF1 0.975,
+  MOTA 0.990.
+- **Learned ≈ oracle** ⇒ on simulated data perception is not the bottleneck; the weakest link is
+  recognising corrections when a packet is picked up beside others (6/10) and small packets
+  engulfed by a hand.
+
+## Hardware benchmarks
+
+Detector at 3×384×640, batch 1 (full tables, conditions and caveats:
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
+
+| Device | Backend | p50 latency | Throughput |
+| --- | --- | ---: | ---: |
+| **Apple M4 Neural Engine** | Core ML FP16 | **1.79 ms** | 559 img/s |
+| Apple M4 | ONNX Runtime + CoreML EP, static shape | 5.1 ms | 195 img/s |
+| Apple M4 GPU | PyTorch MPS FP16 | 12.2 ms | 82 img/s (261 at batch 8) |
+| Apple M4 CPU | ONNX Runtime FP32 / INT8 | 24–64 ms (load-dependent) | INT8 2.3× FP32 at batch 8 |
+| Tesla T4 (Colab free) | ONNX Runtime CUDA FP32 | 4.0 ms | 249 img/s (PyTorch FP16 b32: 749) |
+
+**End to end on the MacBook (decode → detector → ByteTrack → binder → ledger): 71 FPS, mean
+latency 11 ms, worst-clip p95 19 ms**, with decisions identical to the FP32 CPU path. Findings
+worth keeping: pinning ONNX shapes made the CoreML EP 7× faster; naive INT8 destroyed every
+detection (YOLO's concatenated box/score head) until the decode tail was kept in float; for a
+live camera, batching only adds latency.
 
 ## Quick start
 
