@@ -11,6 +11,11 @@
 !/tests/
 !/docs/
 !/examples/
+!/configs/
+!/training/
+!/tools/
+!/PROGRESS.md
+!/Makefile
 /checkmate/*
 !/checkmate/*.py
 !/checkmate/ReadPrint.swift
@@ -24,6 +29,13 @@
 !/docs/RESULTS.md
 !/docs/RECOGNITION.md
 !/docs/OCR.md
+!/docs/ANNOTATE.md
+!/docs/ARCHITECTURE.md
+!/docs/ASSESSMENT.md
+!/docs/BENCHMARKS.md
+!/docs/SIMULATED_RESULTS.md
+!/docs/OBSERVABILITY.md
+!/docs/assets/
 /examples/*
 !/examples/swap.json
 !/examples/swap.jsonl
@@ -31,3 +43,9 @@
 **/__pycache__/
 *.py[cod]
 **/.env*
+/training/*
+!/training/*.py
+!/training/*.md
+/tools/*
+!/tools/*.html
+!/tools/*.py
