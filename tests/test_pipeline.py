@@ -127,7 +127,10 @@ class BindingTest(unittest.TestCase):
         obs = None
         for i, ms in enumerate(range(200, 400, 33)):
             shifted = (moving[0] + 0.005 * i, moving[1], moving[2] + 0.005 * i, moving[3])
-            obs, _ = self.binder.step(ms, frame(), [track(1, IN_A), track(2, shifted)])
+            carrying = track(
+                9, (shifted[0], shifted[1] + 0.04, shifted[2], shifted[3] + 0.08), HAND
+            )
+            obs, _ = self.binder.step(ms, frame(), [track(1, IN_A), track(2, shifted), carrying])
         self.assertEqual([o.unit for o in obs], ["u2"])
 
     def test_identity_swap_after_overlap_is_repaired_by_appearance(self):
