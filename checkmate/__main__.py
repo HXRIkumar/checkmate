@@ -110,8 +110,28 @@ def main():
     p.add_argument("--dev-seeds", type=int, nargs="*", default=[100])
     p.add_argument("--test-seeds", type=int, nargs="*", default=[200, 201])
     p.add_argument("--scenarios", nargs="*")
+    p = sub.add_parser("demo", help="SIMULATED end-to-end demo: clip, analysis, audit, video")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--scenario", default="swap_fix")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--config", type=Path)
+    p.add_argument("--gif", type=Path, help="Also write a small GIF preview")
+    p = sub.add_parser("bench", help="Benchmark detector backends on this machine")
+    p.add_argument("model", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--no-int8", action="store_true")
     args = parser.parse_args()
     try:
+        if args.command == "demo":
+            from .demo import demo
+
+            demo(args.out, args.scenario, args.seed, args.config, args.gif)
+            return
+        if args.command == "bench":
+            from .bench import run as bench
+
+            bench(args.model, args.out, not args.no_int8)
+            return
         if args.command == "analyse":
             from .config import load
             from .pipeline import analyse

@@ -8,6 +8,7 @@ and first-run compilation (CoreML) are excluded and reported separately.
 """
 
 import json
+import os
 import platform
 import statistics
 import time
@@ -126,6 +127,9 @@ def machine():
         "machine": platform.machine(),
         "python": platform.python_version(),
         "onnxruntime": ort.__version__,
+        # Other workloads on a shared machine distort timings; record them with every result.
+        "load_average_1m_5m_15m": [round(v, 1) for v in os.getloadavg()],
+        "logical_cpus": os.cpu_count(),
     }
     if platform.system() == "Darwin":
         import subprocess

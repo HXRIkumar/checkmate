@@ -35,6 +35,7 @@
 !/docs/BENCHMARKS.md
 !/docs/SIMULATED_RESULTS.md
 !/docs/OBSERVABILITY.md
+!/docs/MODEL.md
 !/docs/assets/
 /examples/*
 !/examples/swap.json

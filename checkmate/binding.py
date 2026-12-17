@@ -142,15 +142,21 @@ class Binder:
         for name, t in seen.items():
             trail = self.units[name].trail
             trail.append((ms, t.center))
-            while len(trail) > 2 and ms - trail[1][0] >= 100:
+            while len(trail) > 2 and ms - trail[1][0] >= 150:
                 trail.popleft()
-            moving[name] = dist(t.center, trail[0][1]) > 0.008
+            moving[name] = dist(t.center, trail[0][1])
         hidden = set()
         for a, b in combinations(seen, 2):
-            if overlap(seen[a].box, seen[b].box) >= 0.3 and moving[a] != moving[b]:
-                # Seen from above, a carried packet passing over a resting one occludes it.
-                # Report the resting one as not visible instead of as an ambiguous overlap.
-                hidden.add(b if moving[a] else a)
+            fast, slow = (a, b) if moving[a] >= moving[b] else (b, a)
+            # Seen from above, a carried packet passing over a resting one occludes it. Report
+            # the resting one as not visible instead of as an ambiguous overlap. "Resting" is
+            # relative: a partly covered box jitters, so compare motions, not a fixed threshold.
+            if (
+                overlap(seen[a].box, seen[b].box) >= 0.3
+                and moving[fast] > 0.02
+                and moving[slow] < moving[fast] / 3
+            ):
+                hidden.add(slow)
         for name in hidden:
             self.units[name].crossed = True
             del seen[name]
@@ -183,9 +189,13 @@ class Binder:
                     continue
             else:
                 unit.doubt_since = None
-            weak = t.score < cfg.min_score or doubtful
+            if t.score < cfg.min_score:
+                # A faint box (e.g. a packet under fingers) is weak evidence of position, not
+                # evidence of a different identity: report "not visible", which the ledger may
+                # bridge for a short gap, rather than "weak identity", which breaks the path.
+                continue
             box = tuple(float(v) for v in t.box)
-            observations.append(Observation(name, box, clear, 0.4 if weak else 1.0))
+            observations.append(Observation(name, box, clear, 0.4 if doubtful else 1.0))
             unit.last, unit.last_ms = t.center, ms
         issues += self._unscanned(ms, packages)
         return observations, issues
