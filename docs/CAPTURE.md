@@ -46,3 +46,20 @@ Record scan times from the isolated product **before** a destination is visible.
 For each actual release mark the first frame the product is unsupported by the hand and resting in a box. For removal mark the first frame it is fully outside the old rim. Mark actual SKU, actual bag, the intended bag or extra status, and time in milliseconds. Mark the genuinely clean orders separately. A corrected order with an earlier error is not clean. When the view is lost, use a separate witness record if available. Never guess where a hidden object went. Record uncertainty and exclude unadjudicated truth from any claim of independent accuracy.
 
 Label before looking at the overlay. Keep AI-assisted or self-reviewed annotations provisional. Use separate human review for a result described as independently verified. Do not claim equal weight unless measured. The two-packet demonstration establishes equal counts only.
+
+## Folder layout for one-command evaluation
+
+Label with [the annotator](ANNOTATE.md) (`tools/annotator.html`). Then give every clip its own
+folder; the evaluator discovers clips by this layout and never pools recorded with simulated data.
+
+```
+private/real-v1/
+  manifest.json            # optional: {"clips": [{"clip": "c01", "split": "dev"}, ...]}
+  c01/clip.mov             # original file, unchanged (its SHA-256 is in plan.json and truth.json)
+  c01/plan.json            # orders, zones, pad, scans (split "dev" or "holdout")
+  c01/truth.json           # place/remove events; add "observable": false to hidden releases
+```
+
+```sh
+.venv/bin/python -m checkmate evaluate private/real-v1 --split dev --out private/results/real-dev
+```
