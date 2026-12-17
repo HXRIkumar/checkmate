@@ -125,7 +125,15 @@ class Unit:
 
 
 class Ledger:
-    def __init__(self, orders, zones):
+    def __init__(self, orders, zones, bridge_ms=0):
+        """bridge_ms > 0 keeps a unit's path linked across observation gaps up to that length.
+
+        The default 0 keeps the original rule (any missing sample breaks the link). Evidence
+        never accumulates during a gap: dwell, removal and blocking timers restart.
+        """
+        if not 0 <= bridge_ms <= MAX_GAP_MS:
+            raise ValueError("bridge_ms must be within 0..MAX_GAP_MS")
+        self.bridge_ms = bridge_ms
         if set(orders) != set(BAGS) or set(zones) != set(BAGS):
             raise ValueError("two orders and two regions, keyed A and B, are required")
         for bag in BAGS:
@@ -162,6 +170,15 @@ class Ledger:
             u.rim_seen = False
             u.blocked_since = None
             u.candidate = u.outside_since = None
+        if (
+            obs is None
+            and u.linked
+            and u.seen_ms is not None
+            and self.ms - u.seen_ms <= self.bridge_ms
+        ):
+            # A brief detector dropout (e.g. a hand over the packet) inside the allowed gap.
+            u.candidate = u.outside_since = u.blocked_since = None
+            return
         if obs is None or obs.quality < 0.5:
             # Even one missing sample at a boundary can hide a handoff.
             u.linked = u.rim_seen = False

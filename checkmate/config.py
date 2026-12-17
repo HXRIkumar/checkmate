@@ -46,6 +46,12 @@ class BindingConfig:
     rebind_similarity: float = 0.80
     rebind_radius: float = 0.12
     verify_similarity: float = 0.5
+    doubt_grace_ms: int = 200
+
+
+@dataclass(frozen=True)
+class LedgerConfig:
+    bridge_ms: int = 220
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,7 @@ class Config:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     binding: BindingConfig = field(default_factory=BindingConfig)
+    ledger: LedgerConfig = field(default_factory=LedgerConfig)
     alerts: AlertConfig = field(default_factory=AlertConfig)
 
     def to_dict(self):
@@ -104,6 +111,7 @@ def _build(data):
         "detector": DetectorConfig,
         "tracker": TrackerConfig,
         "binding": BindingConfig,
+        "ledger": LedgerConfig,
         "alerts": AlertConfig,
     }
     unknown = set(data) - set(sections)

@@ -137,7 +137,8 @@ def compare(predicted, truth):
     """Pair truth units with decisions by (sku, expected). Returns rows for a confusion matrix."""
     pool = defaultdict(list)
     for d in predicted["decisions"]:
-        pool[(d["sku"], d["expected"])].append(d)
+        if d["state"] != "UNSCANNED_ITEM":
+            pool[(d["sku"], d["expected"])].append(d)
     unscanned = [d for d in predicted["decisions"] if d["state"] == "UNSCANNED_ITEM"]
     rows = []
     for (sku, target), t in truth_states(truth).items():

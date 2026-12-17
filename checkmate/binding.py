@@ -66,6 +66,7 @@ class Unit:
     last_ms: int | None = None
     failed: bool = False
     crossed: bool = False
+    doubt_since: int | None = None
     trail: deque = field(default_factory=deque, repr=False)
 
 
@@ -131,7 +132,12 @@ class Binder:
                 issues.append(Issue(unit.unit, "scan not associated", True))
         self._rebind(ms, frame, packages)
         observations = []
-        seen = {name: packages[tid] for tid, name in self.owner.items() if packages[tid].matched}
+        owned = {name: packages[tid] for tid, name in self.owner.items()}
+        for a, b in combinations(owned, 2):
+            # Include coasting tracks: a fully covered packet is exactly when identities swap.
+            if overlap(owned[a].box, owned[b].box) >= 0.3:
+                self.units[a].crossed = self.units[b].crossed = True
+        seen = {name: t for name, t in owned.items() if t.matched}
         moving = {}
         for name, t in seen.items():
             trail = self.units[name].trail
@@ -169,7 +175,15 @@ class Binder:
                     similarity=round(score, 3),
                     passed=not unit.crossed,
                 )
-            weak = t.score < cfg.min_score or (unit.crossed and not touching and clear)
+            doubtful = unit.crossed and not touching and clear
+            if doubtful:
+                unit.doubt_since = ms if unit.doubt_since is None else unit.doubt_since
+                if ms - unit.doubt_since <= cfg.doubt_grace_ms:
+                    # Identity unconfirmed: give no evidence for now (repair may still fix it).
+                    continue
+            else:
+                unit.doubt_since = None
+            weak = t.score < cfg.min_score or doubtful
             box = tuple(float(v) for v in t.box)
             observations.append(Observation(name, box, clear, 0.4 if weak else 1.0))
             unit.last, unit.last_ms = t.center, ms

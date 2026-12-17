@@ -117,6 +117,28 @@ class Packing(unittest.TestCase):
         self.assertEqual({r["unit"] for r in together["reviews"]}, {"u1", "u2"})
         self.assertEqual(self.ledger.step(800, pair(A, B))["status"], "uncertain")
 
+    def test_short_detector_dropouts_are_bridged_only_when_enabled(self):
+        path = [TABLE, (0.5, 0.55), None, None, (0.6, 0.45), None, *[B] * 15]
+        for bridge, expect in ((0, []), (220, ["place", "wrong_bag"])):
+            ledger = Ledger(ORDERS, ZONES, bridge_ms=bridge)
+            ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+            for i, where in enumerate(path, start=1):
+                ledger.step(i * 33, [seen("u1", where)] if where else [])
+            kinds = [e["kind"] for e in ledger.events if e["kind"] in ("place", "wrong_bag")]
+            self.assertEqual(kinds, expect, f"bridge_ms={bridge}")
+
+    def test_a_gap_longer_than_the_bridge_still_breaks_the_path(self):
+        ledger = Ledger(ORDERS, ZONES, bridge_ms=220)
+        ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+        ledger.step(100, [seen("u1", (0.5, 0.55))])
+        ledger.step(400, [])  # 300 ms without the packet
+        for ms in range(433, 1300, 33):
+            state = ledger.step(ms, [seen("u1", B)])
+        self.assertFalse([e for e in ledger.events if e["kind"] == "place"])
+        self.assertEqual(state["reviews"], [{"unit": "u1", "reason": "path lost"}])
+        with self.assertRaises(ValueError):
+            Ledger(ORDERS, ZONES, bridge_ms=500)
+
     def test_no_scan_or_unknown_sku_never_uses_next_expected_sku(self):
         for scans in ([], [Scan("object", "?", "A")]):
             ledger = Ledger(ORDERS, ZONES)

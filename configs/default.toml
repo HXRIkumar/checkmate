@@ -31,6 +31,10 @@ min_score = 0.45         # weaker matched boxes count as weak identity evidence
 rebind_similarity = 0.80 # appearance similarity needed to re-link a lost unit to a new track
 rebind_radius = 0.12     # normalized distance from the unit's last observed centre
 verify_similarity = 0.5  # appearance check after two packets overlapped (ID-swap guard)
+doubt_grace_ms = 200     # withhold (not weaken) an unconfirmed identity this long; keep < ledger.bridge_ms
+
+[ledger]
+bridge_ms = 220          # keep a path linked across detector dropouts up to this gap (0 = original)
 
 [alerts]
 sinks = ["console", "jsonl"]
