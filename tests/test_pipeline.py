@@ -287,6 +287,26 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(wilson(0, 30)["ci95"][0], 0.0)
 
 
+MODEL = Path(__file__).resolve().parent.parent / "models" / "checkmate-yolo11n.onnx"
+
+
+@unittest.skipUnless(MODEL.is_file(), "trained detector not present (models/ is git-ignored)")
+class LiveLoopTest(unittest.TestCase):
+    def test_paced_file_reports_drops_latency_and_live_alerts(self):
+        from checkmate.live import live
+        from checkmate.synth import make_clip
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "clip"
+            make_clip(clip, "pair_swap_fix", seed=12)
+            stats = live(clip / "plan.json", clip / "clip.mp4", config.load(), quiet=True)
+        # Throughput depends on the machine and its load; assert accounting invariants only.
+        self.assertEqual(stats["captured"], stats["processed"] + stats["dropped"])
+        self.assertGreater(stats["processed"], 0)
+        self.assertIsNotNone(stats["latency_ms"]["p95"])
+        self.assertGreaterEqual(stats["events"], 2)  # at least both scans were ingested live
+
+
 class EndToEndTest(unittest.TestCase):
     """Simulated video -> oracle perception -> tracking -> binding -> ledger -> audit replay."""
 

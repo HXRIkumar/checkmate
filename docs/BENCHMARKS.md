@@ -72,6 +72,18 @@ convolution stacks. **Lesson: never report a quantized speed-up without its accu
 | T4 VM | ORT CUDA FP32 | 1 | 24.6 | p50 24 ms | 2 vCPU host-bound: preprocessing 14 ms vs inference 7.3 ms |
 | T4 VM | ORT CUDA FP32 | 8 | 28.5 | p50 182 ms | inference 2.4 ms/frame; batching trades latency for little throughput |
 
+### Real-time loop (`python -m checkmate live`)
+
+Frames arrive on the wall clock (a video file paced by its timestamps, or a camera); the loop
+always processes the newest frame and counts the rest as dropped.
+
+| Machine | Backend | Clip | Captured | Dropped | Capture → decision p50 / p95 / max | Result |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| M4 | CoreML EP static | swap_fix-s100 (32 s, 30 fps) | 961 | 4 (0.4%) | 13.0 / 28.5 / 94.4 ms | both swaps raised and verified-cleared live; final VERIFIED |
+
+A physical camera (Continuity Camera) adds capture latency that this file-paced test cannot
+measure; the command supports `--source 0` once the terminal has camera permission.
+
 Accuracy is unchanged between the two Mac backends: the CoreML FP16 profile produced the same
 decisions on all 59 dev units, the same package true/false positives (29,945 / 266) and the same
 MOTA/IDF1 as FP32 CPU, with 2 more hand boxes found.
@@ -83,7 +95,7 @@ latency, dropped frames, thermal throttling over hours).
 
 Pre-processing was fused into one OpenCV call (`cv2.dnn.blobFromImages`: channel swap, scaling,
 HWC→NCHW): identical tensors within 6×10⁻⁸, 1.7× faster at batch 8; decision regression check on
-dev: FUSED_REGRESSION.
+dev: identical decisions on all 59 units, identical box counts, MOTA and IDF1 (preprocess mean 3.0 vs 4.6 ms under load).
 
 ## Reproduce
 

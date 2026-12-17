@@ -120,8 +120,21 @@ def main():
     p.add_argument("model", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--no-int8", action="store_true")
+    p = sub.add_parser("live", help="Real-time loop on a camera index or a paced video file")
+    p.add_argument("plan", type=Path)
+    p.add_argument("--source", required=True, help="Camera index (e.g. 0) or a video file")
+    p.add_argument("--config", type=Path)
+    p.add_argument("--seconds", type=float, help="Stop after this much capture time")
     args = parser.parse_args()
     try:
+        if args.command == "live":
+            from .config import load
+            from .live import live
+
+            print(
+                json.dumps(live(args.plan, args.source, load(args.config), args.seconds), indent=2)
+            )
+            return
         if args.command == "demo":
             from .demo import demo
 
