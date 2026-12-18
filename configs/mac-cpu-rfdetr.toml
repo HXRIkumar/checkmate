@@ -1,0 +1,9 @@
+# RF-DETR Nano (DINOv2 backbone, Apache 2.0) trained on exactly the v6 data; architecture study.
+# CPU provider: Core ML through ONNX Runtime was slower for this model (143 vs 72 ms per frame).
+# About 14 frames per second on an M4: for offline analysis, not the 30 fps live loop.
+
+[detector]
+kind = "detr"
+model = "models/checkmate-rfdetr-nano-ep3.onnx"
+providers = ["CPUExecutionProvider"]
+batch = 1

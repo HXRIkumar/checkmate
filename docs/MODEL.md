@@ -174,12 +174,21 @@ it has scored seven detectors, so it ranks them but is no longer a fresh claim).
 | Measured | YOLO11n (v6) | YOLO26n | RF-DETR Nano |
 | --- | ---: | ---: | ---: |
 | Parameters / licence | 2.6M · AGPL | 2.4M · AGPL | 30M · Apache 2.0 |
-| Training (free T4) | 62 min, 25 epochs | 68 min, 25 epochs | in progress (CPU-bound matching: ~17 min/epoch) |
-| Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | – |
-| RPC images with every product found | 338/400 | 346/400 | – |
-| Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | – |
+| Training (free T4) | 62 min, 25 epochs | 68 min, 25 epochs | 4 epochs × ~9 min so far (box matching runs on the 2-core CPU) |
+| Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | **0.996 · 2,847/2,898** |
+| RPC images with every product found | 338/400 | 346/400 | **357/400** |
+| Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | **0.991 · 492/502** |
 | Simulated packing: blocked · released · units | 8/8 · 9/12 · 111/116 | 8/8 · 10/12 · 112/116 | – |
-| Mac M4 Core ML (static), p50 per image | 2.91 ms | 2.72 ms | – |
+| Mac M4, p50 per frame | 2.91 ms (Core ML) | 2.72 ms (Core ML) | 72 ms (CPU); 143 ms via Core ML EP |
+
+RF-DETR Nano is the most accurate on both real benchmarks after only four epochs, and the
+gap is largest where it matters most for generalization: real hands of people never seen
+(448 → 492 of 502, precision 98.6%). It is ~25× slower on the Mac (DINOv2 backbone, 384×384
+input; the ONNX Runtime Core ML provider falls back to the CPU for parts of it), so it fits
+offline analysis of recordings and GPU machines, not the 30 fps live loop. Decision: YOLO in
+the live loop; RF-DETR for offline analysis and as the starting point if real footage shows
+the small model's limits. RF-DETR's class columns were checked on labelled images at export
+(`training/rfdetr_export.py`), not assumed.
 
 YOLO26n ties YOLO11n within noise on every accuracy row and on latency (the Mac was under
 load average ~10 from other programs during the benchmark, so CPU timings there are not

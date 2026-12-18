@@ -19,6 +19,16 @@ detailed reference; this page is the checklist. Every take is short, continuous 
 
 Keep faces, addresses and screens out of frame. Only hands. No audio needed.
 
+![Recording layout: top-down view, side view, simulated reference](assets/recording-layout.jpg)
+
+**iPhone settings** (once, before session 1):
+- Settings → Camera → Formats → **Most Compatible** (H.264; avoids HEVC/HDR decoding issues).
+- Settings → Camera → Record Video → **1080p at 30 fps**, **HDR Video off**; Action mode and
+  Cinematic off.
+- In the Camera app: landscape, 1× lens (not 0.5×), then **long-press the table to lock focus
+  and exposure (AE/AF LOCK)** so brightness does not pump when hands enter.
+- Do not zoom or move the phone during a session. Start recording, wait 2 s, act, wait 2 s, stop.
+
 ## Session 1 — development (used for training and tuning)
 
 | # | File name | Length | What to do |
