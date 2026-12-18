@@ -56,6 +56,8 @@ class OnnxDetector:
         self.input = self.session.get_inputs()[0]
         shape = self.input.shape
         self.fixed_batch = shape[0] if isinstance(shape[0], int) else None
+        # YOLO26 exports end-to-end (NMS-free): (B, max_det, 6) rows of x0 y0 x1 y1 score class.
+        self.end2end = self.session.get_outputs()[0].shape[-1] == 6
         self.size, self.conf, self.nms_iou = tuple(size), conf, nms_iou
         self.providers = self.session.get_providers()
         self.model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
@@ -74,6 +76,8 @@ class OnnxDetector:
         return (x.astype(np.float16) if self.fp16 else x), meta
 
     def _decode(self, pred, meta):
+        if getattr(self, "end2end", False):
+            return self._decode_end2end(pred, meta)
         scale, (px, py), fw, fh = meta
         pred = pred.T  # anchors x (4 + classes)
         scores = pred[:, 4:]
@@ -98,6 +102,21 @@ class OnnxDetector:
             )
             if box[2] - box[0] > 1e-3 and box[3] - box[1] > 1e-3:
                 out.append(Detection(box, round(float(best[i]), 4), int(cls[i])))
+        return out
+
+    def _decode_end2end(self, pred, meta):
+        """NMS-free head: each row is already one final box in input pixels."""
+        scale, (px, py), fw, fh = meta
+        out = []
+        for x0, y0, x1, y1, score, cls in pred[pred[:, 4] >= self.conf]:
+            box = (
+                float(np.clip((x0 - px) / scale / fw, 0, 1)),
+                float(np.clip((y0 - py) / scale / fh, 0, 1)),
+                float(np.clip((x1 - px) / scale / fw, 0, 1)),
+                float(np.clip((y1 - py) / scale / fh, 0, 1)),
+            )
+            if box[2] - box[0] > 1e-3 and box[3] - box[1] > 1e-3:
+                out.append(Detection(box, round(float(score), 4), int(cls)))
         return out
 
     def __call__(self, frames, times=None):

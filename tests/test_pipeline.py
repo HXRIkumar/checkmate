@@ -75,6 +75,13 @@ class DetectorGeometryTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
         np.testing.assert_allclose(out[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-3)
         self.assertEqual(out[0].cls, PACKAGE)
+        # NMS-free (YOLO26) layout: rows of x0 y0 x1 y1 score class, already final.
+        det.end2end = True
+        rows = np.array([[x0, y0, x1, y1, 0.9, 1], [0, 0, 5, 5, 0.05, 0]], np.float32)
+        out = det._decode(rows, (scale, pad, 960, 540))
+        self.assertEqual(len(out), 1)
+        np.testing.assert_allclose(out[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-3)
+        self.assertEqual(out[0].cls, HAND)
 
 
 class BindingTest(unittest.TestCase):

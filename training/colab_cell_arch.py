@@ -39,7 +39,7 @@ with open("/content/train-arch.log", "w") as log:
                 "ultralytics",
                 "onnx",
                 "onnxslim",
-                "rfdetr",
+                "rfdetr[train,loggers]",
                 "onnxruntime",
             ],
             log,
