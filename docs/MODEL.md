@@ -174,15 +174,20 @@ model with the same AP50 code on the same held-out real benchmarks (prompts fixe
 
 | Model (zero-shot unless noted) | Licence | Real overhead products (RPC) AP50 · P · R | Real hands (HaGRID held-out) AP50 · P · R | Time per image |
 | --- | --- | --- | --- | --- |
-| **Grounding DINO base** | Apache 2.0 | **0.983** · 0.97 · 0.94 | **0.971** · 0.92 · 0.96 | 0.55–0.70 s (T4) |
+| **Grounding DINO base** | Apache 2.0 | **0.991** · 0.97 · 0.96 | **0.975** · 0.93 · 0.97 | 0.55–0.70 s (T4), 2.2–2.9 s (Mac MPS) |
 | OWLv2 base (ensemble) | Apache 2.0 | 0.976 · 0.93 · 0.94 | 0.900 · 0.86 · 0.87 | 0.47–0.98 s (T4) |
 | YOLOE-11L | AGPL-3.0 | 0.863 · 0.89 · 0.88 | 0.490 · 0.79 · 0.54 | 0.03–0.05 s (T4) |
 | our v5 (trained) | — | 0.442 · 0.60 · 0.51 | 0.970 · 0.96 · 0.94 | 0.018 s (Mac CPU) |
 | **our v6 (trained)** | non-commercial | **0.992** · 0.99 · 0.97 | 0.962 · 0.96 · 0.93 | 0.018 s (Mac CPU) |
 
-P and R are at each model's best-F1 score threshold. Reading it:
-- Grounding DINO matches the trained v6 on real hands and comes within 0.01 AP50 on products it
-  was never trained for, but is ~35× slower on a GPU than v6 is on a laptop CPU: a teacher, not
+P and R are at each model's best-F1 score threshold. The Grounding DINO row is after a fix:
+its class was first taken from the decoded phrase text, which gave one packet a package box and a
+hand box when a query's phrase mixed both prompts (seen on a simulated clip). Classes now come
+from per-token scores and a near-identical box of the other class is suppressed; the fix raised
+AP50 from 0.983 / 0.971 to 0.991 / 0.975. OWLv2 and YOLOE were measured before the shared
+cross-class suppression was added. Reading it:
+- Grounding DINO beats the trained v6 on real hands and matches it on real overhead products
+  it was never trained for, but is ~35× slower on a GPU than v6 is on a laptop CPU: a teacher, not
   a runtime model. That is the standard pattern (foundation model labels, edge model deploys).
 - On cartoon-like simulated frames the teachers are much weaker (missed packets, a packet called
   "hand"); they are used only on real footage.
