@@ -1,0 +1,7 @@
+# Apple silicon profile with detector YOLO26n (v6 data, v6 recipe; architecture study).
+# Identical to mac-coreml.toml except the model file. See docs/MODEL.md.
+
+[detector]
+model = "models/checkmate-yolo26n-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1

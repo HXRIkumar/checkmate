@@ -10,6 +10,7 @@ set either way; the real benchmarks are training/rpc_probe.py and hand_probe.py 
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
@@ -23,13 +24,17 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--out", type=Path, default=Path("/content/out-rfdetr"))
     args = ap.parse_args()
+    # Hard links, not symlinks: RF-DETR rejects split folders that resolve outside its root.
     layout = Path("/content/rf-data")
     for split, src in (("train", "train"), ("valid", "val"), ("test", "val")):
         for kind in ("images", "labels"):
-            link = layout / split / kind
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if not link.exists():
-                link.symlink_to(args.data / kind / src)
+            folder = layout / split / kind
+            if folder.is_symlink():
+                folder.unlink()
+            folder.mkdir(parents=True, exist_ok=True)
+            for f in (args.data / kind / src).iterdir():
+                if not (folder / f.name).exists():
+                    os.link(f, folder / f.name)
     (layout / "data.yaml").write_text(
         "train: train/images\nval: valid/images\ntest: test/images\nnc: 2\nnames: ['package', 'hand']\n"
     )

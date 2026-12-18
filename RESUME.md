@@ -36,9 +36,11 @@ Nothing below depends on temporary folders; private data and models stay git-ign
   `private/colab/out-v6`, installed, session stopped.
 - Session `cm-teach` (18 Dec evening): zero-shot teacher benchmark (`training/colab_cell_teachers.py`)
   and an auto-label test; results in `private/results/teacher-probe.json`; stopped.
-- **In flight (18 Dec, ~22:15 IST): session `cm-arch`** running `training/colab_cell_arch.py`
-  (RF-DETR Nano 12 epochs, then YOLO26n 25 epochs, both on exactly the v6 data; log
-  `/content/train-arch.log`, outputs `/content/out-rfdetr` and `/content/out-arch`). Check with
+- **In flight (18 Dec, from ~23:55 IST): session `cm-arch`.** YOLO26n finished (fetched to
+  `private/colab/out-arch`, installed). RF-DETR Nano is training there with
+  `training/colab_cell_rfdetr.py` (log `/content/train-rfdetr.log`, outputs
+  `/content/out-rfdetr`, ~17 min per epoch because box matching runs on the 2-core CPU); the
+  plan is to stop it after ~4 epochs and export the best checkpoint. Check with
   `colab ssh -s cm-arch -i private/colab/key -- tail -c 400 /content/train-arch.log`; fetch with
   `tar` + `colab download` as in `training/colab_run.sh fetch`, then stop the session.
 - Free-tier T4 allocation can fail with HTTP 503 after a long day of use; it came back within
@@ -66,6 +68,7 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n-v4*.onnx`, `.pt` | `06e1b660fba5cd8d` (onnx) | v4: + 3,000 real HaGRID photos (hands only) — package shortcut |
 | `checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | v5: v4 + pasted labelled packets (no non-commercial data); `configs/mac-coreml-v5.toml` |
 | `checkmate-yolo11n-v6.onnx` / `-v6-static.onnx` / `.pt` | `1ff6994203744fb3` / `6bc9d900a6dbcb5c` / `1d3569598e0ec241` | **v6 (recommended, non-commercial: RPC licence)**: v5 + RPC overhead images with pasted hands; `configs/mac-coreml-v6.toml`; start fine-tuning from `.pt` |
+| `checkmate-yolo26n.onnx` / `-static.onnx` / `.pt` | `7d7ca3a77d9aacce` / `069bbef1d504d177` / `16cff88db3a0f971` | YOLO26n on exactly the v6 data (architecture study; ties v6); `configs/mac-coreml-yolo26n.toml` |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
 

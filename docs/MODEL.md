@@ -164,6 +164,29 @@ free T4, 62 min.
 use), v5 if a commercial path matters; fine-tune from `checkmate-yolo11n-v6.pt` on ~200 labelled
 frames from the real station. v1 remains the code default so every earlier result reproduces.
 
+## Architecture study — same data, different detector (18 Dec night, measured)
+
+Exactly the v6 training images and labels (seeded generation, `colab_train.py --data-only`),
+trained on the free T4; only the architecture changes. Same held-out real benchmarks and the
+same simulated packing split as every detector version (sim-v5 is a development split by now:
+it has scored seven detectors, so it ranks them but is no longer a fresh claim).
+
+| Measured | YOLO11n (v6) | YOLO26n | RF-DETR Nano |
+| --- | ---: | ---: | ---: |
+| Parameters / licence | 2.6M · AGPL | 2.4M · AGPL | 30M · Apache 2.0 |
+| Training (free T4) | 62 min, 25 epochs | 68 min, 25 epochs | in progress (CPU-bound matching: ~17 min/epoch) |
+| Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | – |
+| RPC images with every product found | 338/400 | 346/400 | – |
+| Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | – |
+| Simulated packing: blocked · released · units | 8/8 · 9/12 · 111/116 | 8/8 · 10/12 · 112/116 | – |
+| Mac M4 Core ML (static), p50 per image | 2.91 ms | 2.72 ms | – |
+
+YOLO26n ties YOLO11n within noise on every accuracy row and on latency (the Mac was under
+load average ~10 from other programs during the benchmark, so CPU timings there are not
+comparable). Its export uses the one-to-many head plus NMS; with two classes and a dozen boxes
+NMS is not a cost worth removing here. Conclusion so far: the architecture is not the
+bottleneck; data is (v5 → v6 moved real-product recall from 672 to 2,816 with the same model).
+
 ## Foundation-model teachers — zero-shot, for labelling real footage (18 Dec, measured)
 
 New real footage shows items no dataset contains. Text-prompted open-vocabulary detectors need
