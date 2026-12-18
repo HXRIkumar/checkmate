@@ -11,7 +11,7 @@ evaluate once on session 2, report every training round. Details: `docs/REAL_FOO
 - **02:10** Ingest: every clip carries a wrong -90° rotation tag (phone pointing straight down);
   fixed 180° turn instead, one re-encode, `checkmate prepare`, hashes in `manifest.json`.
 - **02:20-02:45** Session-2 labels written by hand (1 fps sheets, then 200 ms zoom strips): 30
-  scans, 35 box events, zones measured on the empty frame. Hashes committed in `774c89a`
+  scans, 35 box events, zones measured on the empty frame. Hashes written at 02:45; the doc holding them was git-ignored by mistake and first committed in `b107863` (04:55), still
   **before any model touched a session-2 frame**. A second, independent labelling pass
   (separate agent, no access to the first) is running for comparison.
 - **02:40** Session-1 event labels: three labelling agents in parallel (for tuning only).
