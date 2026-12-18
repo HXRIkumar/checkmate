@@ -93,12 +93,31 @@ class Product:
     mask: np.ndarray
 
 
-def catalog(rng, skus, lookalike=None):
-    """Distinct products, optionally with one near-identical pair (e.g. two flavours)."""
+def load_assets(path):
+    """Real photo crops for cut-paste training (see training/make_assets.py). JPEG bytes."""
+    data = np.load(path, allow_pickle=True)
+    return {k: list(data[k]) for k in ("packages", "distractors")}
+
+
+def _photo(rng, pool, w, h):
+    raw = pool[int(rng.integers(len(pool)))]
+    image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    return cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA)
+
+
+def catalog(rng, skus, lookalike=None, assets=None):
+    """Distinct products, optionally with one near-identical pair (e.g. two flavours).
+
+    With `assets`, half the packages wear a real packaging photo instead of procedural print.
+    """
     products = {}
     for sku in skus:
         w, h = int(rng.integers(70, 128)), int(rng.integers(52, 96))
-        products[sku] = Product(sku, package_texture(rng, w, h), package_mask(rng, w, h))
+        if assets and rng.random() < 0.5:
+            tex = _photo(rng, assets["packages"], w, h)
+        else:
+            tex = package_texture(rng, w, h)
+        products[sku] = Product(sku, tex, package_mask(rng, w, h))
     if lookalike:
         a, b = lookalike
         base = products[a]
@@ -270,7 +289,8 @@ def render(look, products, state, rng, extra_noise=True):
             continue
         blur = int(min(9, it.get("speed", 0) * 0.6)) | 1 if it.get("speed", 0) > 4 else 0
         box = _paste(frame, ids, products[it["sku"]], it["x"], it["y"], it["a"], it["z"], n, blur)
-        drawn.append((n, uid, it["sku"], box))
+        if it.get("label", True):
+            drawn.append((n, uid, it["sku"], box))
     hand_box = None
     if state.get("hand"):
         hd = state["hand"]
@@ -349,6 +369,7 @@ class Choreo:
                 self.truth.append(
                     {
                         "kind": "remove",
+                        "unit": uid,
                         "ms": self.ms,
                         "sku": it["sku"],
                         "bag": bag,
@@ -405,7 +426,7 @@ class Choreo:
 
     def present(self, uid, sku, target, scan=True):
         """Bring a new unit to the scan pad, let go, and scan it with the hand clear."""
-        px, py, pr, pb = _px(PAD)
+        px, py, pr, pb = _px(self.look.pad)
         spot = (self.rng.uniform(px + 60, pr - 60), self.rng.uniform(py + 45, pb - 40))
         self.enter(spot)
         self.hand["grip"] = True
@@ -467,7 +488,7 @@ class Choreo:
         self.held = None
         if bag in self.look.zones:
             self.inside[uid] = bag
-            event = {"kind": "place", "ms": self.ms, "sku": it["sku"], "bag": bag}
+            event = {"kind": "place", "unit": uid, "ms": self.ms, "sku": it["sku"], "bag": bag}
             event["target"] = it["target"]
             if occlude:
                 # The release happened behind the occluder: a camera cannot establish it.
@@ -487,7 +508,7 @@ class Choreo:
 
     def to_table(self):
         """Take the held unit out to a free table point beside the pad."""
-        px, py, pr, pb = _px(PAD)
+        px, py, pr, pb = _px(self.look.pad)
         side = self.rng.choice([px * 0.5, (pr + W) / 2])
         self.put((side, self.rng.uniform(py + 40, pb - 40)))
 
@@ -615,16 +636,23 @@ def _lookalike(c, orders):
     _swap(c, orders)
 
 
-def make_clip(out, name, seed, fps=FPS, split="fixture"):
-    """Write clip.mp4, plan.json, truth.json and boxes.jsonl.gz for one scripted scenario."""
+def make_clip(out, name, seed, fps=FPS, split="fixture", layout="fixed"):
+    """Write clip.mp4, plan.json, truth.json and boxes.jsonl.gz for one scripted scenario.
+
+    layout="session" draws the bag and scan-pad geometry per seed (one seed = one session) from
+    a separate generator, so the "fixed" layout reproduces earlier clips bit for bit.
+    """
     import av
 
     fn, pair, lookalike, extra_skus = SCENARIOS[name]
     rng = np.random.default_rng(seed)
+    zones, pad = (
+        (ZONES, PAD) if layout == "fixed" else random_zones(np.random.default_rng(seed + 7919))
+    )
     orders = _orders(pair)
     skus = sorted({s for bag in orders.values() for s in bag} | set(extra_skus))
     products = catalog(rng, skus, lookalike)
-    look = Look(rng)
+    look = Look(rng, zones, pad)
     c = Choreo(rng, products, look, fps=fps, pace=rng.uniform(0.8, 1.25))
     c.wait(1.2)  # empty table for background calibration
     fn(c, orders)
@@ -678,8 +706,8 @@ def make_clip(out, name, seed, fps=FPS, split="fixture"):
         "scan_source": "simulated",
         "source_sha256": source,
         "orders": orders,
-        "zones": {k: list(v) for k, v in ZONES.items()},
-        "pad": list(PAD),
+        "zones": {k: [round(v, 4) for v in box] for k, box in zones.items()},
+        "pad": [round(v, 4) for v in pad],
         "scans": c.scans,
     }
     truth = {
@@ -711,12 +739,16 @@ def random_zones(rng):
     return {"A": a, "B": b}, pad
 
 
-def random_still(rng, w=W, h=H):
-    """One domain-randomized frame with YOLO labels (cls cx cy w h, normalized)."""
+def random_still(rng, w=W, h=H, assets=None):
+    """One domain-randomized frame with YOLO labels (cls cx cy w h, normalized).
+
+    With `assets`, real fruit/vegetable crops are added as unlabelled distractors (hard
+    negatives): things on a packing table that are not packets must not become packets.
+    """
     zones, pad = random_zones(rng)
     look = Look(rng, zones, pad, w, h)
     skus = [f"S{i}" for i in range(int(rng.integers(1, 9)))]
-    products = catalog(rng, skus) if skus else {}
+    products = catalog(rng, skus, assets=assets) if skus else {}
     items = {}
     for i, sku in enumerate(skus):
         where = rng.choice(["A", "B", "table", "pad"], p=[0.3, 0.3, 0.15, 0.25])
@@ -734,6 +766,38 @@ def random_still(rng, w=W, h=H):
             "z": 0.0,
             "speed": 0,
         }
+
+    if assets:
+        for j in range(int(rng.integers(0, 5))):
+            size = int(rng.integers(45, 130))
+            tex = _photo(rng, assets["distractors"], size, size)
+            mask = np.zeros((size, size), np.uint8)
+            cv2.ellipse(
+                mask,
+                (size // 2, size // 2),
+                (size // 2 - 1, int(size * rng.uniform(0.3, 0.5))),
+                float(rng.uniform(0, 180)),
+                0,
+                360,
+                255,
+                -1,
+                cv2.LINE_AA,
+            )
+            products[f"D{j}"] = Product(f"D{j}", tex, mask)
+            x, y, r, b = (
+                (20, int(h * 0.55), w - 20, h - 20)
+                if rng.random() < 0.6
+                else _px(zones[str(rng.choice(["A", "B"]))], w, h)
+            )
+            items[f"d{j}"] = {
+                "sku": f"D{j}",
+                "x": rng.uniform(x + 40, max(x + 41, r - 40)),
+                "y": rng.uniform(y + 35, max(y + 36, b - 35)),
+                "a": float(rng.uniform(-90, 90)),
+                "z": 0.0,
+                "speed": 0,
+                "label": False,
+            }
     hand = None
     if rng.random() < 0.75:
         if items and rng.random() < 0.6:

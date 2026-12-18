@@ -26,6 +26,44 @@ clips. Zero real packing recordings exist yet.
 - **03:38** Git initialised inside `CHECKMATE/` only; baseline on `main`, work on `night-1218`.
   Existing tests 36/36 pass.
 
+## Status when the session hit its usage limit (~05:35)
+- **Classical baselines on the locked test split (Colab):** spatial and appearance trackers
+  abstain on 114/118 units and catch 0/18 wrong placements. Scan-only rates 94/116 units as
+  correct and misses 20 decisions, because it cannot see destinations. Results are in
+  `private/results/colab/eval-test-classical/`; README/SIMULATED_RESULTS placeholders
+  `CLASSICAL_*` still need these numbers.
+- **Domain-gap probe (real photos, Grocery Store Dataset test split):** the detector fires
+  "package" on 99.1% of real package photos, but also on 91% of fruit and 96% of vegetable photos.
+  It has almost no specificity on real images, so it must be fine-tuned on real data.
+- **Started, not finished:** detector v2 with cut-paste real textures and unlabelled real
+  distractors (`training/make_assets.py`, `synth.load_assets`, `random_still(assets=...)`). The
+  asset pack is in `private/assets/`. Training on the T4 was **not launched**; `colab_train.py`
+  still needs an `--assets` option.
+- `synth.make_clip(layout="session")` now randomizes geometry per seed, and truth events carry
+  `unit`. The fixed layout reproduces sim-v1 bit for bit (verified).
+- **INT8 (decode head kept in float):** dev-split decision check may still be running into
+  `private/results/abl-dev-int8`. `INT8_DEV_RESULT` in BENCHMARKS.md is unfilled.
+
+## Independent review findings still open (all should be fixed before quoting numbers)
+1. HIGH: `decision_accuracy` ignores `observable` (evaluate.py ~362). Score hidden events
+   separately (UNCERTAIN = correct) and fix `wrong_unit_flagged`.
+2. HIGH: report seal outcome per clip (released when correct / blocked when wrong) and count
+   CHECK alerts on clean orders. Only 4 of 12 correctly packed test clips ended "Seal allowed".
+3. HIGH: the test set has fixed geometry and no stacked packets. Use `layout="session"`, add
+   stacking, and report per session.
+4. Pair truth and decisions by unit ID (truth now carries `unit`); take surplus from scan time
+   (extra-unit double count; same-SKU merging).
+5. WRONG_THEN_CORRECTED must also require final location == target (verdict.py ~65).
+6. "Decided wrongly" must include false UNSCANNED_ITEM / SCAN_NOT_ASSOCIATED. Correct the README
+   sentence "every non-matching decision is an abstention".
+7. binding: no unscanned alarm near a lost or coasting bound unit; allow re-link while the old
+   track coasts.
+8. Benchmarks: the PyTorch MPS run-1 numbers were overwritten. Rerun into a new file or drop the
+   row. T4 FP16 and end-to-end rows are now in `private/results/colab/out/bench_t4_extra.json`.
+9. evaluate must refuse cached runs whose `config_digest` differs.
+10. Wording: `bridge_ms` is on (220) in the learned config; the latency basis is "decoded →
+    binder"; audit covers ledger states, not verdicts/alerts; repair fired 0 times on test.
+
 ## Next
 1. Collect test-split results → docs/SIMULATED_RESULTS.md, README tables.
 2. Mac benchmarks on a quieter machine: ORT CPU FP32/INT8, ORT CoreML EP, PyTorch MPS, native
