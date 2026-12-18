@@ -164,6 +164,7 @@ def main():
         "--extra-train", help="folder with images/ and labels/ of real photos to mix in"
     )
     ap.add_argument("--cache", default="ram", help="ram, disk or none (ram OOMs above ~5k images)")
+    ap.add_argument("--data-only", action="store_true", help="build the dataset, then stop")
     args = ap.parse_args()
     args.cache = False if args.cache == "none" else args.cache
     global OUT, DATA
@@ -185,6 +186,9 @@ def main():
             shutil.copy(extra / "labels" / (image.stem + ".txt"), DATA / "labels" / "train")
         info["extra_train"] = {"source": str(extra), "images": len(names)}
         print("extra real training images", len(names), flush=True)
+    if args.data_only:  # build the dataset for another trainer (e.g. RF-DETR) and stop
+        (OUT / "data_info.json").write_text(json.dumps(info, indent=2))
+        return
     import torch
     import ultralytics
     from ultralytics import YOLO

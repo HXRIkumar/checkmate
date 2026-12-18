@@ -164,6 +164,36 @@ free T4, 62 min.
 use), v5 if a commercial path matters; fine-tune from `checkmate-yolo11n-v6.pt` on ~200 labelled
 frames from the real station. v1 remains the code default so every earlier result reproduces.
 
+## Foundation-model teachers — zero-shot, for labelling real footage (18 Dec, measured)
+
+New real footage shows items no dataset contains. Text-prompted open-vocabulary detectors need
+no training, so they can label it; the 2.6M-parameter student is then fine-tuned on the reviewed
+labels and stays the only model in the packing loop. `training/teacher_probe.py` scores every
+model with the same AP50 code on the same held-out real benchmarks (prompts fixed in
+`training/teachers.py`, written for grocery items, not tuned on the benchmarks):
+
+| Model (zero-shot unless noted) | Licence | Real overhead products (RPC) AP50 · P · R | Real hands (HaGRID held-out) AP50 · P · R | Time per image |
+| --- | --- | --- | --- | --- |
+| **Grounding DINO base** | Apache 2.0 | **0.983** · 0.97 · 0.94 | **0.971** · 0.92 · 0.96 | 0.55–0.70 s (T4) |
+| OWLv2 base (ensemble) | Apache 2.0 | 0.976 · 0.93 · 0.94 | 0.900 · 0.86 · 0.87 | 0.47–0.98 s (T4) |
+| YOLOE-11L | AGPL-3.0 | 0.863 · 0.89 · 0.88 | 0.490 · 0.79 · 0.54 | 0.03–0.05 s (T4) |
+| our v5 (trained) | — | 0.442 · 0.60 · 0.51 | 0.970 · 0.96 · 0.94 | 0.018 s (Mac CPU) |
+| **our v6 (trained)** | non-commercial | **0.992** · 0.99 · 0.97 | 0.962 · 0.96 · 0.93 | 0.018 s (Mac CPU) |
+
+P and R are at each model's best-F1 score threshold. Reading it:
+- Grounding DINO matches the trained v6 on real hands and comes within 0.01 AP50 on products it
+  was never trained for, but is ~35× slower on a GPU than v6 is on a laptop CPU: a teacher, not
+  a runtime model. That is the standard pattern (foundation model labels, edge model deploys).
+- On cartoon-like simulated frames the teachers are much weaker (missed packets, a packet called
+  "hand"); they are used only on real footage.
+
+`training/autolabel.py` turns recordings into provisional YOLO labels: frames every 400 ms with
+near-duplicates skipped, Grounding DINO boxes (≥ 0.3, boxes over 25% of the frame dropped
+because an open container also reads as "box"), and the student run on the same frames. Frames
+where teacher and student disagree are written first to `review/` (teacher solid, student-only
+dashed), so review effort goes where an error is likely. Machine labels stay out of every test
+set until a person has reviewed them.
+
 ## Exports (files are git-ignored; verify by hash)
 
 | File | Format | SHA-256 (first 16) | Notes |
