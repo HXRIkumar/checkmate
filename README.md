@@ -63,6 +63,10 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
   hands of held-out people 69 → 448/502 and real overhead products 672 → 2,816/2,898 (both ~98–99%
   precision), after diagnosing a context gap and two partial-label shortcuts ("real photo ⇒ no
   packet", "real packet photo ⇒ no hand") and fixing each with a one-variable ablation.
+- **Foundation models as teachers, not runtime:** zero-shot Grounding DINO labels new footage
+  (AP50 0.991 products / 0.975 hands on real held-out data, no training); the 2.6M-parameter
+  student cross-checks it, disagreements go first to an offline box-review page, and only
+  reviewed frames are used for fine-tuning ([MODEL.md](docs/MODEL.md), [ANNOTATE.md](docs/ANNOTATE.md)).
 - **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
   errors — every fix was found by tracing a failure to its layer, on development data only.
 - **Observed vs inferred, explicitly.** A packet hidden inside the hand that carries it is linked

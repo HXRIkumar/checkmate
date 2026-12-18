@@ -73,9 +73,28 @@ clips. Zero real packing recordings exist yet.
   Same products/counter as training (not unseen products); v6 weights non-commercial (RPC
   CC BY-NC-SA). v6 recommended; v5 kept as the no-NC alternative.
 
+## Evening session (18 Dec, 20:50–)
+- **Recording plan** for tonight: `docs/RECORDING_PLAN.md`, 18 short takes with household items
+  (session 1 develop, session 2 held out), hand-over into `private/inbox/`.
+- **Foundation-model teachers, measured** (`training/teacher_probe.py`, same AP50 code as the
+  students): zero-shot Grounding DINO base reaches AP50 **0.991** on real overhead products and
+  **0.975** on real hands (v6, trained: 0.992 / 0.962); OWLv2 0.976 / 0.900; YOLOE-11L 0.863 /
+  0.490. Too slow for the loop (0.6 s T4, 2.5 s Mac), right for labelling.
+- **Model-assisted labelling**: `training/autolabel.py` (teacher labels, student cross-check,
+  disagreement-first review queue) → `tools/box_review.html` (offline box editor, tested in a
+  browser) → `training/apply_review.py` (only accepted frames become training data) →
+  `training/colab_cell_finetune.py`.
+- **Bug found by looking at the output**: Grounding DINO classes from phrase text gave one packet
+  a package box and a hand box. Fixed with per-token class scores and cross-class suppression;
+  re-measured (0.983 → 0.991, 0.971 → 0.975).
+- **Architecture study in progress** on exactly the v6 data: YOLO26n (NMS-free; decoder added)
+  and RF-DETR Nano (DINOv2 backbone, Apache 2.0).
+- TensorRT skipped: every wheel is 3.8–4.3 GB, over the 2 GB download rule.
+
 ## Next
-1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.
-2. Fine-tune the detector on ~200 real frames; re-run the real-photo probe and the evaluation.
+1. Tonight's footage: `prepare` each clip, auto-label session 1, review, fine-tune, then one
+   locked evaluation on session 2 (`python -m checkmate evaluate`).
+2. Finish the architecture comparison; pick the runtime model on real numbers and Mac latency.
 3. Full-stacking handling (a packet completely covered by a later one) and a physical-camera
    run of `checkmate live`.
 
