@@ -1,0 +1,7 @@
+# Apple silicon profile with detector v6 (v3 data + HaGRID photos with pasted packets + 3,000 RPC overhead images with pasted hands).
+# Identical to mac-coreml.toml except the model file. See docs/MODEL.md.
+
+[detector]
+model = "models/checkmate-yolo11n-v6-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1

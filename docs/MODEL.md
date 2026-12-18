@@ -131,10 +131,38 @@ disk cache after a RAM-cache out-of-memory kill on the 12.7 GB VM).
   packing camera's own labelled frames are required here.
 - Every version stays safe on the simulated packing task.
 
-**Recommendation:** `configs/mac-coreml-v5.toml` for the first real recordings, and
-`checkmate-yolo11n-v5.pt` as the starting point for fine-tuning on ~200 labelled frames from the
-real station (packets *and* hands labelled). v1 remains the code default so every earlier result
-reproduces.
+## Detector v6 — real overhead packaging (18 Dec, measured)
+
+A better real benchmark first: `training/rpc_probe.py` scores package boxes on 400 held-out RPC
+*validation* checkout images (2,898 real products photographed top-down on a counter, Wei et al.
+2019). It showed v4/v5 had bought real hands with real packaging (v5 found 672/2,898). **v6** adds
+3,000 RPC *test*-split images (no image shared with the benchmark) to the v5 recipe, with 1–2 real
+hand crops of HaGRID training people pasted onto 70% of them (`synth.paste_hands`). 25 epochs,
+free T4, 62 min.
+
+| Measured (conf 0.5, IoU 0.5) | v1 | v2 | v3 | v4 | v5 | **v6** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real overhead products (RPC) — recall | 1,758/2,898 | 1,949 | 1,215 | 139 | 672 | **2,816** (97%) |
+| Real overhead products — precision | 49% | 73% | 76% | 97% | 91% | **99%** (2,816/2,849) |
+| RPC images with every product found | 35/400 | 67 | 8 | 0 | 1 | **338/400** |
+| Real hands, 220 held-out people — recall | 69/502 | 6 | 35 | 459 | 449 | **448** |
+| Real hands — precision | 6% | 9% | 13% | 99% | 99% | **98%** |
+| Grocery photos: packaged / fruit / veg with a "package" box | 99/91/96% | 94/41/42% | 59/9/7% | 0/0/0% | 10/1.5/0.5% | **28/10/4%** |
+| Simulated packing sim-v5: blocked / released / units | 8/8, 9/12, 111 | 8/8, 8/12, 111 | 8/8, 8/12, 110 | 8/8, 9/12, 112 | 8/8, 9/12, 112 | **8/8, 9/12, 111** |
+
+**Reading it honestly.**
+- 97% on RPC is *new scenes of the same 200 products, counter and camera* as the RPC training
+  images — strong evidence for real overhead packaging in a fixed station, not for unseen
+  products or a different camera. That is also exactly the shape of the real deployment: one
+  station, a known catalogue, so the method transfers; the number does not until measured there.
+- Hands held (448/502) while packaging recovered: the two partial-label shortcuts are closed by
+  pasting the missing class into each real source.
+- Still open: hand-held close-ups (the grocery probe) and the user's own camera.
+- Licence: RPC is CC BY-NC-SA 4.0, so **v6 weights are non-commercial**; v5 has no NC data.
+
+**Recommendation:** `configs/mac-coreml-v6.toml` for the first real recordings (non-commercial
+use), v5 if a commercial path matters; fine-tune from `checkmate-yolo11n-v6.pt` on ~200 labelled
+frames from the real station. v1 remains the code default so every earlier result reproduces.
 
 ## Exports (files are git-ignored; verify by hash)
 
@@ -152,7 +180,8 @@ reproduces.
 | `models/checkmate-yolo11n-v3-static.onnx` | detector v3, static | `bd05793250a5b588` | `configs/mac-coreml-v3.toml` |
 | `models/checkmate-yolo11n-v3.pt` | detector v3 checkpoint | `c323c74163fb696d` | real hand crops + distractors |
 | `models/checkmate-yolo11n-v4.onnx` / `-v4-static.onnx` / `.pt` | detector v4 | `06e1b660fba5cd8d` / `454cd28da4a84110` / `467ec5bfeb6a0f6f` | + 3,000 real hand photos |
-| `models/checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | **detector v5 (recommended)** | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | + pasted labelled packets on the real photos |
+| `models/checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | detector v5 (no NC data) | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | + pasted labelled packets on the real photos |
+| `models/checkmate-yolo11n-v6.onnx` / `-v6-static.onnx` / `.pt` | **detector v6 (recommended, non-commercial)** | `1ff6994203744fb3` / `6bc9d900a6dbcb5c` / `1d3569598e0ec241` | + 3,000 RPC overhead images with pasted hands |
 
 The Core ML export on Linux failed (`coremltools` 9.0 vs NumPy ≥ 2.3 scalar cast); the Mac
 conversion uses a narrow, documented shim for that cast.

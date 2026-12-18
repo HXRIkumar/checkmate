@@ -66,6 +66,12 @@ clips. Zero real packing recordings exist yet.
   labelled packets onto those photos (one-variable fix): hands 449/502 at 99%, packaging 9.9%,
   produce false packets ~1%, simulated packing 8/8 blocked, 9/12 released. **v5 recommended**
   (`configs/mac-coreml-v5.toml`); real packaging still needs real labelled frames.
+- **Real overhead benchmark + detector v6.** New `training/rpc_probe.py` on 400 held-out RPC
+  checkout images (2,898 real products, top-down) exposed v5 at 672/2,898. v6 adds 3,000 RPC
+  test-split images with pasted real hands: **2,816/2,898 at 99% precision, 338/400 images with
+  every product found**, real hands 448/502 (98%), simulated packing 8/8 blocked, 9/12 released.
+  Same products/counter as training (not unseen products); v6 weights non-commercial (RPC
+  CC BY-NC-SA). v6 recommended; v5 kept as the no-NC alternative.
 
 ## Next
 1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.

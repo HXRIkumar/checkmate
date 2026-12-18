@@ -127,27 +127,49 @@ def main():
                 ]
                 for name in picks:
                     img = cv2.imdecode(np.frombuffer(z.read(name), np.uint8), cv2.IMREAD_COLOR)
-                    img = cv2.resize(img, (480, 480))
-                    for d in det([img])[0]:
-                        if d.score < 0.5:
-                            continue
-                        x, y, r, b = (int(v * 480) for v in d.box)
-                        color = (0, 220, 0) if d.cls == 0 else (0, 0, 255)
-                        cv2.rectangle(img, (x, y), (r, b), color, 2)
-                        cv2.putText(
-                            img,
-                            f"{'package' if d.cls == 0 else 'hand'} {d.score:.2f}",
-                            (x + 3, y + 18),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.5,
-                            color,
-                            2,
-                        )
+                    img = detections(det, cv2.resize(img, (480, 480)))
                     group = name.split("/test/")[1].split("/")[0]
                     tiles.append(caption(img, f"REAL photo | {group} | detector {tag}"))
         if tiles:
             cv2.imwrite(str(out / "5-real-photo-probe.jpg"), grid(tiles, 3))
+
+    # 7. Real overhead packaging: RPC validation checkout images (CC BY-NC-SA 4.0), never trained on.
+    shard = ROOT / "private/research/rpc/validation-00000-of-00003.parquet"
+    if shard.is_file():
+        sys.path.insert(0, str(ROOT / "training"))
+        from rpc_probe import load_rpc
+
+        scenes = load_rpc(shard, 40)[::13]
+        tiles = []
+        for tag in ("v2", "v5", "v6"):
+            model = ROOT / f"models/checkmate-yolo11n-{tag}.onnx"
+            if not model.is_file():
+                continue
+            det = OnnxDetector(model, ("CPUExecutionProvider",), (384, 640), 0.1)
+            for img, boxes in scenes:
+                tiles.append(
+                    caption(
+                        detections(det, cv2.resize(img, (480, 480))),
+                        f"REAL overhead | {len(boxes)} products | detector {tag}",
+                    )
+                )
+        if tiles:
+            cv2.imwrite(str(out / "7-real-overhead-rpc.jpg"), grid(tiles, len(scenes)))
     print("wrote", sorted(p.name for p in out.iterdir()))
+
+
+def detections(det, img):
+    """Draw confident (>= 0.5) detections on a square image: packages green, hands red."""
+    size = img.shape[0]
+    for d in det([img])[0]:
+        if d.score < 0.5:
+            continue
+        x, y, r, b = (int(v * size) for v in d.box)
+        color = (0, 220, 0) if d.cls == 0 else (0, 0, 255)
+        cv2.rectangle(img, (x, y), (r, b), color, 2)
+        label = f"{'package' if d.cls == 0 else 'hand'} {d.score:.2f}"
+        cv2.putText(img, label, (x + 3, y + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+    return img
 
 
 def draw(frame, labels):

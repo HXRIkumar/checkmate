@@ -31,7 +31,12 @@ Nothing below depends on temporary folders; private data and models stay git-ign
   `training/colab_run.sh`), `cm-v4`, `cm-v5` (`training/colab_cell_v4.py` / `_v5.py`: download
   HaGRID, export real photos of training people, train), `probe`. All finished, outputs
   downloaded to `private/colab/out-*`, sessions stopped.
-  No session is running. `colab usage` may still report one assignment briefly after a stop.
+- Session `cm-v6` (18 Dec afternoon): `training/colab_cell_v6.py` = v5 recipe + 3,000 RPC
+  overhead checkout images (test split) with pasted real hands. Finished, fetched to
+  `private/colab/out-v6`, installed, session stopped. **No Colab session is running.**
+- Real overhead benchmark data: `private/research/rpc/validation-00000-of-00003.parquet`
+  (RPC validation shard, 316 MB, from huggingface.co/datasets/benjamintli/retail-product-checkout;
+  CC BY-NC-SA 4.0). Needs `pyarrow` in `.venv` (installed with `uv pip`).
 - Train/monitor/fetch/stop with one script: `zsh training/colab_run.sh start|status|fetch|stop <tag>`
   (`start <tag> --assets` uses the real-photo cut-paste pack `private/assets/grocery-train.npz`,
   rebuilt by `training/make_assets.py`).
@@ -50,7 +55,8 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n-v3.onnx` / `-v3-static.onnx` | `0990c4cbaabd9c36` / `bd05793250a5b588` | detector v3: real HaGRID hands + real distractors (`configs/mac-coreml-v3.toml`) |
 | `checkmate-yolo11n-v3.pt` | `c323c74163fb696d` | v3 checkpoint |
 | `checkmate-yolo11n-v4*.onnx`, `.pt` | `06e1b660fba5cd8d` (onnx) | v4: + 3,000 real HaGRID photos (hands only) — package shortcut |
-| `checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | **v5 (recommended)**: v4 + pasted labelled packets; `configs/mac-coreml-v5.toml`; start fine-tuning from `.pt` |
+| `checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | v5: v4 + pasted labelled packets (no non-commercial data); `configs/mac-coreml-v5.toml` |
+| `checkmate-yolo11n-v6.onnx` / `-v6-static.onnx` / `.pt` | `1ff6994203744fb3` / `6bc9d900a6dbcb5c` / `1d3569598e0ec241` | **v6 (recommended, non-commercial: RPC licence)**: v5 + RPC overhead images with pasted hands; `configs/mac-coreml-v6.toml`; start fine-tuning from `.pt` |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
 
@@ -95,8 +101,8 @@ Summarize any of them: `.venv/bin/python tools/summarize_results.py eval-v4split
 ## Open items
 
 1. Real footage: record (docs/CAPTURE.md), label (`tools/annotator.html`), evaluate.
-2. Detector: v5 finds real hands (449/502 held-out, 99% precision) but only ~10% of real
-   grocery packaging; fine-tune `checkmate-yolo11n-v5.pt` on ~200 labelled frames from the real
-   camera (packets and hands) and re-run `training/hand_probe.py` and `domain_probe.py`.
+2. Detector: v6 finds 2,816/2,898 real overhead products (RPC held-out scenes) and 448/502 real
+   hands; fine-tune `checkmate-yolo11n-v6.pt` on ~200 labelled frames from the real camera
+   (packets and hands) and re-run `training/rpc_probe.py`, `hand_probe.py`, `domain_probe.py`.
 3. Full stacking (a packet completely covered by a later one) still holds the seal.
 4. Physical-camera run of `checkmate live`.
