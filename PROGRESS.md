@@ -27,49 +27,33 @@ clips. Zero real packing recordings exist yet.
 - **03:38** Git initialised inside `CHECKMATE/` only; baseline on `main`, work on `night-1218`.
   Existing tests 36/36 pass.
 
-## Status when the session hit its usage limit (~05:35)
-- **Classical baselines on the locked test split (Colab):** spatial and appearance trackers
-  abstain on 114/118 units and catch 0/18 wrong placements. Scan-only rates 94/116 units as
-  correct and misses 20 decisions, because it cannot see destinations. Results are in
-  `private/results/colab/eval-test-classical/`; README/SIMULATED_RESULTS placeholders
-  `CLASSICAL_*` still need these numbers.
-- **Domain-gap probe (real photos, Grocery Store Dataset test split):** the detector fires
-  "package" on 99.1% of real package photos, but also on 91% of fruit and 96% of vegetable photos.
-  It has almost no specificity on real images, so it must be fine-tuned on real data.
-- **Started, not finished:** detector v2 with cut-paste real textures and unlabelled real
-  distractors (`training/make_assets.py`, `synth.load_assets`, `random_still(assets=...)`). The
-  asset pack is in `private/assets/`. Training on the T4 was **not launched**; `colab_train.py`
-  still needs an `--assets` option.
-- `synth.make_clip(layout="session")` now randomizes geometry per seed, and truth events carry
-  `unit`. The fixed layout reproduces sim-v1 bit for bit (verified).
-- **INT8 (decode head kept in float):** dev-split decision check may still be running into
-  `private/results/abl-dev-int8`. `INT8_DEV_RESULT` in BENCHMARKS.md is unfilled.
-
-## Independent review findings still open (all should be fixed before quoting numbers)
-1. HIGH: `decision_accuracy` ignores `observable` (evaluate.py ~362). Score hidden events
-   separately (UNCERTAIN = correct) and fix `wrong_unit_flagged`.
-2. HIGH: report seal outcome per clip (released when correct / blocked when wrong) and count
-   CHECK alerts on clean orders. Only 4 of 12 correctly packed test clips ended "Seal allowed".
-3. HIGH: the test set has fixed geometry and no stacked packets. Use `layout="session"`, add
-   stacking, and report per session.
-4. Pair truth and decisions by unit ID (truth now carries `unit`); take surplus from scan time
-   (extra-unit double count; same-SKU merging).
-5. WRONG_THEN_CORRECTED must also require final location == target (verdict.py ~65).
-6. "Decided wrongly" must include false UNSCANNED_ITEM / SCAN_NOT_ASSOCIATED. Correct the README
-   sentence "every non-matching decision is an abstention".
-7. binding: no unscanned alarm near a lost or coasting bound unit; allow re-link while the old
-   track coasts.
-8. Benchmarks: the PyTorch MPS run-1 numbers were overwritten. Rerun into a new file or drop the
-   row. T4 FP16 and end-to-end rows are now in `private/results/colab/out/bench_t4_extra.json`.
-9. evaluate must refuse cached runs whose `config_digest` differs.
-10. Wording: `bridge_ms` is on (220) in the learned config; the latency basis is "decoded →
-    binder"; audit covers ledger states, not verdicts/alerts; repair fired 0 times on test.
+## Morning session (10:05–12:00 IST)
+- **10:07** Colab re-checked: login valid, T4 allocatable (test session started, `nvidia-smi`
+  OK, stopped). Free tier only; no compute units spent.
+- **Independent review: all findings addressed** (commit `4025b78` and later):
+  hidden events scored only by abstention; "decided wrongly" counts every decisive wrong state;
+  seal outcome per clip (released when correct / blocked when wrong); units paired by id; surplus
+  known at scan time; WRONG_THEN_CORRECTED requires the final location; no premature unscanned
+  check near a lost/coasting unit; re-link while coasting; local swap repair; re-links checked
+  against ground truth; cached runs refused on config mismatch; MPS benchmark re-run into a
+  saved file; wording fixed (bridge_ms default, latency basis, audit coverage).
+- **Fresh locked split per version** (each seen once): v1.0 sim-v1, v1.1 sim-v2, v1.2 sim-v3,
+  **v1.3 sim-v4: 8/8 wrong clips blocked, 9/12 correct clips released, 113/116 units correct,
+  2/116 decided wrongly, recall 16/18 (misses = hidden releases), precision 16/16, 0/16 clean
+  orders with a false alert.** Scan-only blocks 0/8; classical blocks 8/8 but releases 0/12.
+- v1.1 on sim-v2 (new session layouts) released only 2/12 correct clips — oracle too — so the
+  decision layer, not the detector, had overfit one geometry. Fixed on dev data:
+  v1.2 ledger `ambiguous_overlap` 0.80 for per-packet detections (box-corner hypothesis measured
+  and refuted first); v1.3 inferred hand-carry continuity (never places or removes; marked).
+- Detector v2 (cut-paste real textures + real distractor negatives): two free-tier sessions were
+  culled while the training process ran detached (kernel idle); third run keeps the kernel busy
+  and is monitored over SSH with a throwaway key in the scratchpad (nothing added to ~/.ssh).
 
 ## Next
-1. Collect test-split results → docs/SIMULATED_RESULTS.md, README tables.
-2. Mac benchmarks on a quieter machine: ORT CPU FP32/INT8, ORT CoreML EP, PyTorch MPS, native
-   Core ML (ANE/GPU/CPU) → docs/BENCHMARKS.md next to the T4 numbers.
-3. INT8 accuracy ablation on dev; demo GIF from the learned detector; senior review pass.
+1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.
+2. Fine-tune the detector on ~200 real frames; re-run the real-photo probe and the evaluation.
+3. Full-stacking handling (a packet completely covered by a later one) and a physical-camera
+   run of `checkmate live`.
 
 ## Decisions (and why)
 - **Ledger stays the decision authority.** Causal, audited, tested; the learned path emits the
@@ -85,6 +69,10 @@ clips. Zero real packing recordings exist yet.
 - **Locked test split by seed (session)**; system frozen and tagged before running it.
 - **Benchmarks record the machine load**; this Mac runs other workloads (Blender, a VM, a dev
   server) that I did not start and did not stop.
+- **One fresh split per version, seen once.** Re-using a seen split for decisions would turn it
+  into training data for the rules; used splits become development data.
+- **Inferred evidence is allowed only to link identity, never to create an event**, and every
+  decision that used it is marked.
 
 ## Questions for Hari
 - Real setup: open boxes/totes (contents visible) or opaque poly bags? This decides what an

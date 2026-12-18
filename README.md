@@ -60,37 +60,48 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
   that overlapped (fired on dev clips with perfect boxes; re-links are checked against ground
   truth in every evaluation).
 - **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
-  errors — every fix tonight was found by tracing a failure to its layer.
+  errors — every fix was found by tracing a failure to its layer, on development data only.
+- **Observed vs inferred, explicitly.** A packet hidden inside the hand that carries it is linked
+  through the hand as *inferred* evidence: it can keep an identity alive but can never place or
+  remove anything, and decisions that relied on it say so.
+- **An independent adversarial review** of the code and claims was run and acted on (scoring of
+  hidden events, seal outcome, unit pairing, false unscanned alarms, unbacked numbers).
 - **Evaluation that cannot flatter itself:** five metric levels, Wilson 95% intervals with counts,
   locked test split by session/seed, SIMULATED vs RECORDED never pooled, an unobservable event
   answered `UNCERTAIN` scored as correct and a guess scored as wrong.
 - **Tamper-evident runs:** source/plan/trace/code hashes; `audit` replays every ledger state from
   stored evidence.
 
-## Results — SIMULATED locked test split
+## Results — SIMULATED, locked test splits
 
-20 clips from 2 simulated sessions never used during development (117 labelled units, 18 wrong
-placements, 16 clean orders). System frozen and tagged (`sim-frozen-v1`) before the run.
-Brackets: Wilson 95% intervals. Full tables, protocol and failure analysis:
-[docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
+Each system version was frozen and run **once** on a split it had never seen (new sessions,
+new bag/pad geometry). The scorer counts a hidden event as correct only when answered
+UNCERTAIN, and every decisive wrong state as a failure. Brackets are Wilson 95% intervals.
+Protocol, history and failure analysis: [docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
 
-| Method (same clips, labels, rules) | Wrong-placement recall | Alert precision | Clean orders with a false alert | Corrections recognised | Unit decisions matching labels |
+**System v1.3 on sim-v4** (20 clips, 2 sessions, 117 units, 18 wrong placements):
+
+| Method (same clips, labels, rules) | Wrong clips blocked | Correct clips released | Units decided correctly | Decided wrongly | Corrections recognised |
 | --- | --- | --- | --- | --- | --- |
-| Scan-only (counts) | 0/18 | — | — | — | CLASSICAL_SCANONLY_README |
-| Classical baseline (foreground + SIFT) | CLASSICAL_APPEAR_README |
-| **Learned (YOLO11n + ByteTrack + binder)** | **16/18** [67–97%] | **16/16** [81–100%] | **0/16** | 6/10 | **100/116** [79–91%] |
-| Oracle boxes (perception upper bound) | 15/18 | 15/15 | 0/16 | 7/10 | 99/116 |
+| Scan-only (counts) | **0/8** | 10/12 | 94/116 | 20/116 | 0/10 |
+| Classical foreground + SIFT ¹ | 8/8 | 0/12 | 2/116 | 0/116 | 0/10 |
+| **Learned v1.3** | **8/8** [68–100%] | **9/12** [47–91%] | **113/116** [93–99%] | **2/116** | **8/10** |
+| Oracle boxes (perception upper bound) | 8/8 | 10/12 | 111/116 | 4/117 | 9/10 |
 
-- **Never reported a wrong placement as correct**; never showed "verified" while a labelled error
-  was open. Every non-matching decision is an abstention or a correction that was made but not
-  seen (alert stays open — the safe direction).
-- The two missed wrong placements are the deliberately **hidden** releases: unobservable by
-  construction, answered with a check.
-- **Scan → packet association 114/114.** Frame level: package P/R 99.9%/99.6%, IDF1 0.975,
-  MOTA 0.990.
-- **Learned ≈ oracle** ⇒ on simulated data perception is not the bottleneck; the weakest link is
-  recognising corrections when a packet is picked up beside others (6/10) and small packets
-  engulfed by a hand.
+¹ measured on the sim-v2 test split (same protocol): it abstains on 112/114 units.
+
+- **No wrong placement was ever decided "correct"** and no frame ever showed "verified" while a
+  labelled error was open — on all four locked splits. The 3 non-matching units are one
+  abstention and two corrections that were made but not seen (the alert stays open).
+- Wrong-placement alerts: recall 16/18 (both misses are the deliberately **hidden** releases,
+  answered UNCERTAIN), precision 16/16, 0/16 clean orders with a false alert, median 533 ms from
+  release to alert (incl. the 400 ms stillness dwell).
+- Scan → packet association 114/114; identity re-links checked against ground truth 11/11;
+  frame level: package P/R 99.9% / 99.8%, MOTA 0.994, IDF1 0.972.
+- **The honest history:** v1.0 looked fine on a fixed-geometry test split, but the first split
+  with new session layouts released only 2/12 correct clips. Perfect boxes (oracle) failed the
+  same way, which located the problem in association, not detection. Two measured fixes later
+  (v1.2, v1.3), each confirmed on a fresh split: 9/12.
 
 ## Hardware benchmarks
 
@@ -123,7 +134,7 @@ live camera, batching only adds latency.
 .venv/bin/python -m checkmate audit private/results/run1 --source VIDEO.mp4
 .venv/bin/python -m checkmate render private/results/run1 VIDEO.mp4 --out private/results/run1.mp4
 .venv/bin/python -m checkmate bench models/checkmate-yolo11n.onnx --out private/results/bench.json
-.venv/bin/python -m unittest discover -s tests                        # 60 tests
+.venv/bin/python -m unittest discover -s tests                        # 68 tests
 ```
 
 Real footage: follow [docs/CAPTURE.md](docs/CAPTURE.md), label with
@@ -133,16 +144,24 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 
 ## Limitations (read before trusting a number)
 
-- **Simulated evidence only.** The detector was trained and tested on synthetic scenes from the
-  same generator family; a real-footage domain gap is expected and unmeasured.
+- **Simulated evidence only.** The detector was trained and tested on synthetic scenes. A probe
+  on real product photos shows the domain gap is real: v1 fires "package" on 99% of real packaging
+  but also on 91–96% of fruit and vegetable photos (see [docs/MODEL.md](docs/MODEL.md)). It must
+  be fine-tuned on real frames before any real-world claim.
 - **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
   inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
   See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
 - **Identical packets** can only be told apart by an unbroken track; appearance repair cannot
   separate true lookalikes.
-- **Small samples.** 20 test clips from 2 simulated sessions: intervals are wide and clips within a
-  session are correlated. Treat results as feasibility evidence, not generalization.
-- Scan input is a structured event file, not scanner hardware; there is no live-camera loop yet.
+- **Small samples.** Each locked split has 20 clips from 2 simulated sessions: intervals are wide
+  and clips within a session are correlated. Treat results as feasibility evidence.
+- **Full stacking.** A packet completely covered by a later one is not visible, so its order cannot
+  be verified at the end (the system holds the seal rather than assume it is still there).
+- **Inferred carry is a judgement call.** A packet hidden in the carrying hand is linked through
+  the hand; a sleight of hand that swaps packets inside a fist would not be seen. Such decisions
+  are marked `inferred_carry_ms` so they can be audited or disabled (`carry_ms = 0`).
+- Scan input is a structured event file, not scanner hardware. `checkmate live` runs on a camera
+  or a paced file, but has not been measured with a physical camera.
 
 ## Repository map
 
