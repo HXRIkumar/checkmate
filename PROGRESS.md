@@ -17,6 +17,17 @@ evaluate once on session 2, report every training round. Details: `docs/REAL_FOO
 - **02:40** Session-1 event labels: three labelling agents in parallel (for tuning only).
 - **02:45** Colab T4 (free): Grounding DINO auto-labels on every session-1 clip, v6 as
   cross-check, then SAM 2 cutouts of every object for copy-paste composites.
+- **03:00-04:40** Results so far in `docs/REAL_RESULTS.md`: session-2 labels confirmed by an
+  independent pass (65/65 events, 56 ms mean difference); detector R1 on real frames: product
+  AP50 0.690 -> 0.964, hand 0.608 -> 0.962; R2 (+composites) ~equal; products recognised from
+  one photo each (DINOv2): 53/53 dev scans. End-to-end on dev: 0/55 -> 24/55 units with the R1
+  detector and the new hand-off rule (binding.py v1.4); not yet good enough to run the test.
+- **Paused 04:40 (usage limit).** To resume: (1) fetch R3 from Colab session `cm-real`
+  (`fetch_round.sh r3`, then `real_ap.py`); (2) run dev with `binding.appearance = "catalog"`
+  (catalogue identity, `private/sku/refs`), tune on dev only; (3) freeze, run session 2 once
+  (`checkmate evaluate private/holdout --split holdout`), run `sku_probe.py --test`; (4) demo
+  video on a session-2 clip, README. Dev runs `real-dev-r1-dino-b-v14b` / `r1-hsv-cc15` were
+  still running locally at the pause.
 - Written, waiting for data: `training/audit_labels.py` (drops trays/pad read as "box", adopts
   confident student boxes, split by clip), `training/real_composites.py` (new arrangements of
   real cutouts, hands kept on top, visibility-aware labels), `training/train_real.py`

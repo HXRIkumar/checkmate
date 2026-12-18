@@ -50,6 +50,7 @@ class BindingConfig:
     carry_coverage: float = 0.3
     appearance: str = "hsv"
     appearance_model: str = "models/dinov2-small.onnx"
+    catalog: str = "private/sku/refs"
 
 
 @dataclass(frozen=True)
@@ -88,10 +89,13 @@ class Config:
         """The binder's (signature, similarity) pair, or None for the default histogram."""
         if self.binding.appearance == "hsv":
             return None
-        from .appearance import Embedder, cosine
+        from .appearance import Catalog, Embedder, cosine
 
-        model = self.model_path(self.binding.appearance_model)
-        return Embedder(model, self.detector.providers), cosine
+        embedder = Embedder(self.model_path(self.binding.appearance_model), self.detector.providers)
+        if self.binding.appearance == "catalog":
+            catalog = Catalog(embedder, self.model_path(self.binding.catalog))
+            return catalog.signature, catalog.similarity
+        return embedder, cosine
 
     def replace(self, **sections):
         """Return a copy with some fields changed, e.g. replace(detector={"batch": 8})."""
@@ -143,8 +147,8 @@ def _build(data):
         raise ValueError("detector.input must be multiples of 32")
     if not 0 < b.hand_clear < 1 or not 0 < b.pad_overlap <= 1:
         raise ValueError("invalid binding thresholds")
-    if b.appearance not in ("hsv", "dinov2"):
-        raise ValueError("binding.appearance must be hsv or dinov2")
+    if b.appearance not in ("hsv", "dinov2", "catalog"):
+        raise ValueError("binding.appearance must be hsv, dinov2 or catalog")
     if not 480 <= cfg.video.max_width <= 1920:
         raise ValueError("video.max_width must be within 480..1920")
     return cfg

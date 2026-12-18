@@ -66,8 +66,11 @@ def main():
     ap.add_argument("--regions", type=Path, required=True, help="a plan.json of this session")
     ap.add_argument("--val-clips", nargs="+", default=[])
     ap.add_argument("--reject", type=Path)
+    ap.add_argument("--extra", type=Path, help="extra teacher boxes (training/prompt_boxes.py)")
+    ap.add_argument("--extra-score", type=float, default=0.35)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
+    extra = json.loads(args.extra.read_text()) if args.extra else {}
     meta = json.loads((args.labels / "autolabel.json").read_text())
     plan = json.loads(args.regions.read_text())
     regions = [*plan["zones"].values(), plan["pad"]]
@@ -91,9 +94,11 @@ def main():
             boxes.append((k, cls, box))
         # Largest first, and nothing mostly inside a kept box: the student sometimes boxes a
         # product and, separately, a part of it (the photo card on the sticky-note pack).
-        for cls, score, *box in sorted(frame["suggestions"], key=lambda s: -area(s[2:])):
+        candidates = [(s, 0.5) for s in frame["suggestions"]]
+        candidates += [(s, args.extra_score) for s in extra.get(name, [])]
+        for (cls, score, *box), threshold in sorted(candidates, key=lambda c: -area(c[0][2:])):
             missed = all(iou(box, b) < 0.3 and inside(box, b) < 0.6 for _, _, b in boxes)
-            if cls == 0 and score >= 0.5 and not container(box, regions) and missed:
+            if cls == 0 and score >= threshold and not container(box, regions) and missed:
                 boxes.append((None, 0, box))
                 adopted.append({"box": box, "score": score})
         split = "val" if clip in args.val_clips else "train"

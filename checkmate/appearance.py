@@ -7,6 +7,8 @@ self-supervised embedding describes the object itself. Computed only when the bi
 checks an identity, not on every frame. Export the model with training/export_dinov2.py.
 """
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 
@@ -48,3 +50,46 @@ def cosine(a, b):
     if a is None or b is None:
         return 0.0
     return float(np.dot(a, b))
+
+
+class Catalog:
+    """Identity as "which catalogue product is this?": one reference photo per product.
+
+    The signature of a crop is its probability distribution over the catalogue (softmax of the
+    DINOv2 cosine to each product's prototype); the similarity of two signatures is the
+    probability that both show the same product. Units of one product are interchangeable for
+    order checking, so this is the identity the binder needs, and unlike a pairwise appearance
+    match it does not depend on the crop's background (white pad vs cardboard tray).
+    """
+
+    def __init__(self, embedder, folder, temperature=20.0):
+        import cv2
+        from PIL import Image
+
+        paths = sorted(Path(folder).glob("*.png"))
+        if not paths:
+            raise ValueError(f"no product photos (*.png) in {folder}")
+        self.names = [p.stem for p in paths]
+        whole = (0.0, 0.0, 1.0, 1.0)
+        prototypes = [
+            embedder(
+                cv2.cvtColor(np.asarray(Image.open(p).convert("RGB")), cv2.COLOR_RGB2BGR), whole
+            )
+            for p in paths
+        ]
+        self.prototypes = np.stack(prototypes)
+        self.embedder, self.temperature = embedder, temperature
+
+    def signature(self, frame, box):
+        vector = self.embedder(frame, box)
+        if vector is None:
+            return None
+        logits = self.temperature * (self.prototypes @ vector)
+        p = np.exp(logits - logits.max())
+        return p / p.sum()
+
+    @staticmethod
+    def similarity(a, b):
+        if a is None or b is None:
+            return 0.0
+        return float(np.dot(a, b))

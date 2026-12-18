@@ -27,28 +27,41 @@ def run(cmd, log):
     return p.returncode
 
 
-cfg = json.loads(Path("/content/round.json").read_text())
+# A cell may set ROUND (path of a round file) before this code; default /content/round.json.
+cfg = json.loads(Path(globals().get("ROUND", "/content/round.json")).read_text())
 tag = cfg["tag"]
 with open(f"/content/train-{tag}.log", "w") as log:
     print(
         "untar", run(["tar", "xzf", "/content/train-code.tgz", "-C", "/content"], log), flush=True
     )
+    data = cfg.get("data", "/content/real-s1")
     audit = [sys.executable, "/content/training/audit_labels.py", "/content/labels-s1"]
     audit += ["--cutouts", "/content/cutouts-s1", "--regions", "/content/regions.json"]
-    audit += ["--val-clips", *VAL_CLIPS, "--out", "/content/real-s1"]
+    audit += ["--val-clips", *VAL_CLIPS, "--out", data]
     if cfg.get("reject"):
         audit += ["--reject", cfg["reject"]]
-    if not Path("/content/real-s1/audit.json").is_file() or cfg.get("reaudit"):
+    if cfg.get("prompts"):  # a second teacher pass for products the generic prompts miss
+        extra = f"/content/extra-{tag}.json"
+        if not Path(extra).is_file():
+            boxes = [
+                sys.executable,
+                "/content/training/prompt_boxes.py",
+                "/content/labels-s1/images",
+            ]
+            boxes += ["--prompts", *cfg["prompts"], "--out", extra]
+            print("prompt boxes", run(boxes, log), flush=True)
+        audit += ["--extra", extra]
+    if not Path(f"{data}/audit.json").is_file():
         print("audit", run(audit, log), flush=True)
     if cfg.get("composites") and not Path(f"/content/comps-{tag}").is_dir():
-        comps = [sys.executable, "/content/training/real_composites.py", "/content/real-s1/train"]
-        comps += ["/content/cutouts-s1", "--index", "/content/real-s1/cutouts.json"]
+        comps = [sys.executable, "/content/training/real_composites.py", f"{data}/train"]
+        comps += ["/content/cutouts-s1", "--index", f"{data}/cutouts.json"]
         comps += ["--n", str(cfg["composites"]), "--seed", str(cfg.get("seed", 0))]
         comps += ["--out", f"/content/comps-{tag}"]
         print("composites", run(comps, log), flush=True)
     base = cfg.get("base", "/content/base.pt")
     train = [sys.executable, "/content/training/train_real.py", "--model", base]
-    train += ["--train", *cfg["train"], "--val", "/content/real-s1/val"]
+    train += ["--train", *cfg["train"], "--val", f"{data}/val"]
     train += ["--epochs", str(cfg.get("epochs", 40)), "--tag", tag]
     print("train", run(train, log), flush=True)
     tar = ["tar", "czf", f"/content/out-{tag}.tgz", f"out-{tag}", f"train-{tag}.log"]

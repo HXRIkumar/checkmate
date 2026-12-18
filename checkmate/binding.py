@@ -24,6 +24,7 @@ from .ledger import BAGS, DWELL_MS, STILL_RADIUS, Issue, Observation, overlap
 from .schema import HAND, PACKAGE
 
 GRACE_MS = 300
+HANDOFF_MS = 1500  # how long a released packet may still be handed off from its carrier's trail
 
 
 def signature(frame, box):
@@ -45,6 +46,14 @@ def similarity(a, b):
     if a is None or b is None:
         return 0.0
     return float(cv2.compareHist(a, b, cv2.HISTCMP_CORREL))
+
+
+def gap(box, region):
+    """Distance from the centre of `box` to the rectangle `region` (0 when inside it)."""
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    dx = max(region[0] - cx, 0.0, cx - region[2])
+    dy = max(region[1] - cy, 0.0, cy - region[3])
+    return (dx * dx + dy * dy) ** 0.5
 
 
 def coverage(hand, box):
@@ -70,6 +79,7 @@ class Unit:
     doubt_since: int | None = None
     carrier: int | None = None
     trail: deque = field(default_factory=deque, repr=False)
+    carried: deque = field(default_factory=deque, repr=False)  # (ms, hand box) while hidden
 
 
 class Binder:
@@ -78,6 +88,11 @@ class Binder:
         # (signature, similarity): the colour histogram by default, or a learned embedding
         # (checkmate.appearance) whose thresholds are set in the same config section.
         self.signature, self.similarity = appearance or (signature, similarity)
+        # A learned embedding costs milliseconds: keep one per track, refreshed every 400 ms.
+        # The colour histogram is cheap and stays exactly per frame.
+        self.refresh_ms = 0 if appearance is None else 400
+        self.cache = {}
+        self.first_seen = {}
         self.units = {}
         self.owner = {}
         self.unbound_seen = {}
@@ -87,6 +102,13 @@ class Binder:
 
     def _note(self, ms, kind, unit=None, track=None, **extra):
         self.log.append({"ms": ms, "kind": kind, "unit": unit, "track": track, **extra})
+
+    def _sig(self, ms, frame, t):
+        cached = self.cache.get(t.track_id)
+        if cached is None or ms - cached[0] >= self.refresh_ms:
+            cached = (ms, self.signature(frame, t.box))
+            self.cache[t.track_id] = cached
+        return cached[1]
 
     def _on_pad(self, t):
         return overlap(t.box, self.pad) >= self.cfg.pad_overlap
@@ -99,6 +121,8 @@ class Binder:
             if t.cls == PACKAGE and min(t.box[2] - t.box[0], t.box[3] - t.box[1]) > 1e-4
         }
         hand_tracks = {t.track_id: t for t in tracks if t.cls == HAND and t.matched}
+        for tid in packages:
+            self.first_seen.setdefault(tid, ms)
         hands = [t.box for t in hand_tracks.values()]
         live = set(packages)
         for tid in [t for t in self.owner if t not in live]:
@@ -136,6 +160,7 @@ class Binder:
         for unit in self.units.values():
             if unit.failed:
                 issues.append(Issue(unit.unit, "scan not associated", True))
+        self._handoff(ms, frame, packages)
         self._rebind(ms, frame, packages)
         observations = []
         owned = {name: packages[tid] for tid, name in self.owner.items()}
@@ -179,7 +204,7 @@ class Binder:
             elif unit.crossed and clear:
                 # After two packets overlapped, the tracker's identities must be re-confirmed
                 # against the scan-time appearance before the unit counts as itself again.
-                score = self.similarity(unit.sig, self.signature(frame, t.box))
+                score = self.similarity(unit.sig, self._sig(ms, frame, t))
                 unit.crossed = score < cfg.verify_similarity
                 self._note(
                     ms,
@@ -206,6 +231,7 @@ class Binder:
             box = tuple(float(v) for v in t.box)
             observations.append(Observation(name, box, clear, 0.4 if doubtful else 1.0))
             unit.last, unit.last_ms = t.center, ms
+            unit.carried.clear()
             cover = {tid: coverage(h.box, t.box) for tid, h in hand_tracks.items()}
             best = max(cover, key=cover.get, default=None)
             unit.carrier = best if best is not None and cover[best] >= cfg.carry_coverage else None
@@ -223,6 +249,9 @@ class Binder:
                 continue
             hand = tuple(float(v) for v in hand_tracks[unit.carrier].box)
             observations.append(Observation(name, hand, False, 1.0, inferred=True))
+            unit.carried.append((ms, hand))
+            while unit.carried and ms - unit.carried[0][0] > HANDOFF_MS:
+                unit.carried.popleft()
         issues += self._unscanned(ms, packages)
         return observations, issues
 
@@ -238,7 +267,7 @@ class Binder:
             overlap(seen[a].box, seen[b].box) >= 0.3 for a, b in combinations(crossed, 2)
         ):
             return seen
-        crops = [self.signature(frame, seen[n].box) for n in crossed]
+        crops = [self._sig(ms, frame, seen[n]) for n in crossed]
         sim = np.array([[self.similarity(self.units[a].sig, c) for c in crops] for a in crossed])
         # Only packets that actually overlapped each other may exchange identities.
         for i, a in enumerate(crossed):
@@ -277,6 +306,47 @@ class Binder:
                 out.append(u)
         return out
 
+    def _released_near(self, ms, unit, t):
+        """Did packet track `t` appear where the hand carrying the hidden `unit` just was?"""
+        if not unit.carried or ms - unit.carried[-1][0] > HANDOFF_MS:
+            return False
+        if self.first_seen.get(t.track_id, ms) < (unit.last_ms or 0) - 300:
+            return False  # a packet already there before the unit vanished is another packet
+        return min(gap(t.box, hand) for _, hand in unit.carried) <= self.cfg.rebind_radius
+
+    def _handoff(self, ms, frame, packages):
+        """A packet that appears where the hand carrying a hidden unit just was is that unit.
+
+        While a bound packet is hidden in the hand carrying it, the binder keeps the carrying
+        hand's recent boxes (`Unit.carried`). When the hand lets go, the packet reappears as a
+        new track where the hand was: spatial evidence the general re-link (distance from the last
+        *seen* position, strict appearance) does not use. Hidden units and the new packets beside
+        their carriers' trails are matched by appearance (Hungarian); each pairing must still pass
+        the identity-check threshold, so an unrelated packet near the hand is not taken.
+        """
+        units = [u for u in self._missing(ms, packages) if u.carried]
+        if not units:
+            return
+        fresh = [t for tid, t in packages.items() if tid not in self.owner and t.matched]
+        near = [t for t in fresh if any(self._released_near(ms, u, t) for u in units)]
+        if not near:
+            return
+        sim = np.full((len(units), len(near)), -1.0)
+        for i, u in enumerate(units):
+            for j, t in enumerate(near):
+                if self._released_near(ms, u, t):
+                    sim[i, j] = self.similarity(u.sig, self._sig(ms, frame, t))
+        for r, c in zip(*linear_sum_assignment(-sim), strict=True):
+            if sim[r, c] < self.cfg.verify_similarity:
+                continue
+            unit, t = units[r], near[c]
+            if unit.track is not None:  # the old track is still coasting: retire it
+                self.owner.pop(unit.track, None)
+            unit.track = t.track_id
+            unit.carried.clear()
+            self.owner[t.track_id] = unit.unit
+            self._note(ms, "handoff", unit.unit, t.track_id, similarity=round(float(sim[r, c]), 3))
+
     def _rebind(self, ms, frame, packages):
         cfg = self.cfg
         lost = self._missing(ms, packages)
@@ -289,7 +359,7 @@ class Binder:
                 reach = cfg.rebind_radius + 0.0004 * min(2000, ms - (u.last_ms or ms))
                 if dist(t.center, u.last) > reach:
                     continue
-                score = self.similarity(u.sig, self.signature(frame, t.box))
+                score = self.similarity(u.sig, self._sig(ms, frame, t))
                 if score >= cfg.rebind_similarity:
                     pairs[(u.unit, t.track_id)] = score
         for (name, tid), score in pairs.items():
@@ -316,6 +386,8 @@ class Binder:
                 # Probably a known unit seen again: give re-linking a chance before raising an
                 # unscanned-item check (which is persistent and cannot be withdrawn).
                 continue
+            if any(self._released_near(ms, u, t) for u in missing):
+                continue  # just released by the hand carrying a known unit: hand-off decides
             first = self.unbound_seen.setdefault(tid, ms)
             for bag in BAGS:
                 zone = self.zones[bag]
