@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Train the detector on a free Colab T4 from this Mac. Usage (from CHECKMATE/):
-#   zsh training/colab_run.sh start  v3 [--assets]   # new session, upload, start training (blocking cell)
+#   zsh training/colab_run.sh start  v3 [--assets]   # session, upload, start training (blocking cell)
+#     ASSETS=private/assets/v3-train.npz zsh training/colab_run.sh start v3 --assets   # other pack
 #   zsh training/colab_run.sh status v3              # progress over SSH (does not touch the kernel)
 #   zsh training/colab_run.sh fetch  v3              # download /content/out-<tag> into private/colab/<tag>
 #   zsh training/colab_run.sh stop   v3              # release the VM (saves free GPU quota)
@@ -15,12 +16,13 @@ HERE=${0:A:h}/..
 COLAB="$HERE/../.venv/bin/colab"          # the CLI lives in the parent workspace environment
 KEY="$HERE/private/colab/key"             # throwaway SSH key, git-ignored
 SESSION="cm-$TAG"
+ASSETS=${ASSETS:-$HERE/private/assets/grocery-train.npz}
 mkdir -p "$HERE/private/colab"
 [[ -f $KEY ]] || ssh-keygen -q -t ed25519 -N "" -C checkmate-colab -f "$KEY"
 
 case $ACTION in
 start)
-  $COLAB new -s $SESSION --gpu T4 || exit 1
+  $COLAB sessions 2>/dev/null | grep -q "\[$SESSION\]" || $COLAB new -s $SESSION --gpu T4 || exit 1
   echo "import os; os.makedirs('/content/checkmate', exist_ok=True)" | $COLAB exec -s $SESSION
   printf '"""remote copy"""\n' > "$HERE/private/colab/__init__.py"
   $COLAB upload -s $SESSION "$HERE/private/colab/__init__.py" /content/checkmate/__init__.py
@@ -29,7 +31,7 @@ start)
   $COLAB upload -s $SESSION "$HERE/training/colab_train.py" /content/colab_train.py
   EXTRA=""
   if [[ -n $WITH_ASSETS ]]; then
-    $COLAB upload -s $SESSION "$HERE/private/assets/grocery-train.npz" /content/assets.npz
+    $COLAB upload -s $SESSION "$ASSETS" /content/assets.npz
     EXTRA=', "--assets", "/content/assets.npz"'
   fi
   cat > "$HERE/private/colab/cell.py" <<EOF
