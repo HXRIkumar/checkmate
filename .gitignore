@@ -15,6 +15,7 @@
 !/training/
 !/tools/
 !/PROGRESS.md
+!/RESUME.md
 !/Makefile
 /checkmate/*
 !/checkmate/*.py
@@ -48,6 +49,7 @@
 /training/*
 !/training/*.py
 !/training/*.md
+!/training/*.sh
 /tools/*
 !/tools/*.html
 !/tools/*.py
