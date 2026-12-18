@@ -32,11 +32,13 @@ rebind_similarity = 0.80 # appearance similarity needed to re-link a lost unit t
 rebind_radius = 0.12     # normalized distance from the unit's last observed centre
 verify_similarity = 0.5  # appearance check after two packets overlapped (ID-swap guard)
 doubt_grace_ms = 200     # withhold (not weaken) an unconfirmed identity this long; keep < ledger.bridge_ms
+carry_coverage = 0.3     # hand covering at least this much of a packet when it vanished => carried
 
 [ledger]
 bridge_ms = 220          # keep a path linked across detector dropouts up to this gap (0 = original)
 ambiguous_overlap = 0.80 # overlap (of the smaller box) above which two packets are indistinguishable
                          # (0.30 = original rule for a tracker that merges touching packets)
+carry_ms = 2500          # a packet hidden in its carrying hand stays linked this long (inferred, 0 = off)
 
 [alerts]
 sinks = ["console", "jsonl"]

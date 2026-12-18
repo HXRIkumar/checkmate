@@ -113,6 +113,12 @@ def verdicts(report, binding, orders=None):
         else:
             state = "UNCERTAIN"
             reason = "no observed release into a bag"
+        carries = [e["ms"] for e in history if e["kind"] == "carry"]
+        if carries:
+            # Observed release, but part of the path was inside the carrying hand.
+            record["inferred_carry_ms"] = carries
+            if state in DECISIVE:
+                reason += " (path partly inferred from the carrying hand)"
         record.update(state=state, reason=reason)
         out.append(record)
     for row in binding["log"]:

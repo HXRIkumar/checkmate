@@ -21,8 +21,8 @@ the most affected; the Neural Engine is not.
 | M4 GPU | Core ML (CPU_AND_GPU) | FP16 | crashed | — | — | — | MPSGraph assertion inside Apple's runtime; reported, not hidden |
 | M4 | ONNX Runtime CoreML EP, **static shape** | FP16 internally | 5.13 / 8.95 | 195 | — | — | load ≈ 15 |
 | M4 | ONNX Runtime CoreML EP, dynamic shape | FP16 internally | 36.45 / 44.28 | 27 | 21.5 | — | load ≈ 15 |
-| M4 GPU | PyTorch MPS | FP16 | 12.22 / 16.20 | 82 | 261 | — | load ≈ 27 (run 1) |
-| M4 GPU | PyTorch MPS | FP32 | 16.33 / 20.08 | 61 | 189 | — | load ≈ 27 (run 1) |
+| M4 GPU | PyTorch MPS | FP16 | 16.34 / 26.81 | 61 | 307 | — | load ≈ 5 rising to 24 (`bench-mac-torch-1018.json`) |
+| M4 GPU | PyTorch MPS | FP32 | 16.16 / 29.40 | 62 | 235 | — | same run |
 | M4 CPU | ONNX Runtime, static shape | FP32 | 24.41 / 39.03 | 41 | — | — | load ≈ 15 |
 | M4 CPU | ONNX Runtime, dynamic shape | FP32 | 27.86 / 44.58 | 36 | 18.4 | — | load ≈ 15 |
 | M4 CPU | Core ML (CPU_ONLY) | FP16 | 22.88 / 92.11 | 44 | — | — | load ≈ 80 |
@@ -32,8 +32,9 @@ the most affected; the Neural Engine is not.
 | T4 | PyTorch CUDA | FP16 | 13.65 | 73 | 581 | **749** | peak 119 / 181 / 395 MiB |
 | T4 host | ONNX Runtime CPU (2 vCPU) | FP32 | 51.2 | 20 | 18.5 | — | — |
 
-A second PyTorch MPS run at load ≈ 116 measured 37.6 ms (FP32) and 221 ms (FP16) at batch 1: the
-GPU is shared with the window server and a 3D application. The Neural Engine's p95 stayed at
+A PyTorch MPS run at load ≈ 116 (`bench-mac-torch.json`) measured 37.6 ms (FP32) and 221 ms
+(FP16) at batch 1: the GPU is shared with the window server and a 3D application. An earlier
+quieter run printed 12.2 ms (FP16) but its file was overwritten, so it is not reported. The Neural Engine's p95 stayed at
 1.85 ms at load ≈ 80 — dedicated silicon isolates latency from contention.
 
 ### What the numbers say
@@ -56,7 +57,8 @@ GPU is shared with the window server and a 3D application. The Neural Engine's p
 | Variant | Accuracy check | Batch 1 median ms | Batch 8 median ms | Conditions |
 | --- | --- | ---: | ---: | --- |
 | Static QDQ INT8, whole graph | **0 detections** on every clip (dev split) — unusable | — | — | — |
-| Static QDQ INT8, decode head in float | 108 boxes ≥ 0.5 on 20 stills, same as FP32 (108); dev-split decisions: INT8_DEV_RESULT | 51.4 (FP32 64.1) → **1.25×** | 263.7 (FP32 604.1) → **2.29×** | interleaved A/B, same process, load ≈ 41 |
+| Static QDQ INT8, decode head in float | 108 boxes ≥ 0.5 on 20 stills, same as FP32 (108); dev split (59 units): 52/58 decisions correct (FP32 52/58), recall 8/9 and precision 8/8 (same),
+corrections 3/5 (FP32 4/5), package false-positive boxes 101 (FP32 266), hand boxes 4,673 (FP32 4,704) | 51.4 (FP32 64.1) → **1.25×** | 263.7 (FP32 604.1) → **2.29×** | interleaved A/B, same process, load ≈ 41 |
 
 Root cause of the first failure: YOLO's head concatenates box coordinates (0–640 px) and class
 scores (0–1) in one tensor; a single per-tensor activation scale rounds every score to zero. The

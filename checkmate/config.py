@@ -47,12 +47,14 @@ class BindingConfig:
     rebind_radius: float = 0.12
     verify_similarity: float = 0.5
     doubt_grace_ms: int = 200
+    carry_coverage: float = 0.3
 
 
 @dataclass(frozen=True)
 class LedgerConfig:
     bridge_ms: int = 220
     ambiguous_overlap: float = 0.80
+    carry_ms: int = 2500
 
 
 @dataclass(frozen=True)

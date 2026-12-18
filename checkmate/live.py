@@ -64,7 +64,11 @@ def live(plan_path, source, cfg=None, seconds=None, quiet=False):
     tracker = ByteTracker(**asdict(cfg.tracker))
     binder = Binder(plan["zones"], plan["pad"], cfg.binding)
     ledger = Ledger(
-        plan["orders"], plan["zones"], cfg.ledger.bridge_ms, cfg.ledger.ambiguous_overlap
+        plan["orders"],
+        plan["zones"],
+        cfg.ledger.bridge_ms,
+        cfg.ledger.ambiguous_overlap,
+        cfg.ledger.carry_ms,
     )
     alerts = AlertLog(None, ("console",), quiet=quiet)
     latest = queue.Queue(maxsize=1)

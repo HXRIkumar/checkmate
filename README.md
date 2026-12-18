@@ -101,7 +101,7 @@ Detector at 3×384×640, batch 1 (full tables, conditions and caveats:
 | --- | --- | ---: | ---: |
 | **Apple M4 Neural Engine** | Core ML FP16 | **1.79 ms** | 559 img/s |
 | Apple M4 | ONNX Runtime + CoreML EP, static shape | 5.1 ms | 195 img/s |
-| Apple M4 GPU | PyTorch MPS FP16 | 12.2 ms | 82 img/s (261 at batch 8) |
+| Apple M4 GPU | PyTorch MPS FP16 | 16.3 ms | 61 img/s (307 at batch 8) |
 | Apple M4 CPU | ONNX Runtime FP32 / INT8 | 24–64 ms (load-dependent) | INT8 2.3× FP32 at batch 8 |
 | Tesla T4 (Colab free) | ONNX Runtime CUDA FP32 | 4.0 ms | 249 img/s (PyTorch FP16 b32: 749) |
 

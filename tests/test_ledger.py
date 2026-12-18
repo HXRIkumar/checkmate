@@ -152,6 +152,40 @@ class Packing(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ledger(ORDERS, ZONES, ambiguous_overlap=0.99)
 
+    def test_inferred_carry_links_identity_but_never_places_or_removes(self):
+        def carried(where):
+            return Observation(
+                "u1",
+                (where[0] - 0.05, where[1] - 0.06, where[0] + 0.05, where[1] + 0.08),
+                False,
+                1.0,
+                inferred=True,
+            )
+
+        path = [("seen", TABLE), ("seen", (0.5, 0.6))] + [("hand", (0.6, 0.5))] * 18
+        path += [("seen", B)] * 15
+        for carry_ms, expect in ((0, []), (2500, ["carry", "place", "wrong_bag"])):
+            ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=carry_ms)
+            ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+            for i, (kind, where) in enumerate(path, start=1):
+                obs = seen("u1", where) if kind == "seen" else carried(where)
+                ledger.step(i * 33, [obs])
+            kinds = [
+                e["kind"] for e in ledger.events if e["kind"] in ("carry", "place", "wrong_bag")
+            ]
+            self.assertEqual(kinds, expect, carry_ms)
+        # A unit already in a bag, carried out of sight and seen in the other bag: no removal
+        # was observed, so the move cannot count as a correction.
+        ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=2500)
+        ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+        for ms in range(33, 700, 33):
+            ledger.step(ms, [seen("u1", B)])
+        ledger.step(733, [carried((0.6, 0.3))])
+        for ms in range(766, 1500, 33):
+            state = ledger.step(ms, [seen("u1", A)])
+        self.assertNotIn("remove", [e["kind"] for e in ledger.events])
+        self.assertIn({"unit": "u1", "reason": "removal unconfirmed"}, state["reviews"])
+
     def test_no_scan_or_unknown_sku_never_uses_next_expected_sku(self):
         for scans in ([], [Scan("object", "?", "A")]):
             ledger = Ledger(ORDERS, ZONES)

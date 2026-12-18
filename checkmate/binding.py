@@ -68,6 +68,7 @@ class Unit:
     crossed: bool = False
     partners: set = field(default_factory=set, repr=False)
     doubt_since: int | None = None
+    carrier: int | None = None
     trail: deque = field(default_factory=deque, repr=False)
 
 
@@ -94,7 +95,8 @@ class Binder:
             for t in tracks
             if t.cls == PACKAGE and min(t.box[2] - t.box[0], t.box[3] - t.box[1]) > 1e-4
         }
-        hands = [t.box for t in tracks if t.cls == HAND and t.matched]
+        hand_tracks = {t.track_id: t for t in tracks if t.cls == HAND and t.matched}
+        hands = [t.box for t in hand_tracks.values()]
         live = set(packages)
         for tid in [t for t in self.owner if t not in live]:
             unit = self.units[self.owner.pop(tid)]
@@ -186,6 +188,7 @@ class Binder:
                 )
             doubtful = unit.crossed and not touching and clear
             if doubtful:
+                unit.carrier = None  # never infer a carry for an unconfirmed identity
                 unit.doubt_since = ms if unit.doubt_since is None else unit.doubt_since
                 if ms - unit.doubt_since <= cfg.doubt_grace_ms:
                     # Identity unconfirmed: give no evidence for now (repair may still fix it).
@@ -200,6 +203,23 @@ class Binder:
             box = tuple(float(v) for v in t.box)
             observations.append(Observation(name, box, clear, 0.4 if doubtful else 1.0))
             unit.last, unit.last_ms = t.center, ms
+            cover = {tid: coverage(h.box, t.box) for tid, h in hand_tracks.items()}
+            best = max(cover, key=cover.get, default=None)
+            unit.carrier = best if best is not None and cover[best] >= cfg.carry_coverage else None
+        # A packet that vanished under the hand holding it is carried, not gone: report the
+        # carrying hand's box as an *inferred* observation while that same hand stays tracked.
+        # The ledger only uses it to keep identity linked; it never places or removes.
+        reported = {o.unit for o in observations}
+        for name, unit in self.units.items():
+            if (
+                name in reported
+                or name in hidden
+                or unit.bound_ms is None
+                or unit.carrier not in hand_tracks
+            ):
+                continue
+            hand = tuple(float(v) for v in hand_tracks[unit.carrier].box)
+            observations.append(Observation(name, hand, False, 1.0, inferred=True))
         issues += self._unscanned(ms, packages)
         return observations, issues
 

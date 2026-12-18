@@ -127,6 +127,7 @@ def analyse(plan_path, source, out, cfg=None, boxes=None):
         "batch": cfg.detector.batch,
         "bridge_ms": cfg.ledger.bridge_ms,
         "ambiguous_overlap": cfg.ledger.ambiguous_overlap,
+        "carry_ms": cfg.ledger.carry_ms,
         "config": cfg.to_dict(),
         "config_digest": cfg.digest,
         "perception": detector.describe(),
