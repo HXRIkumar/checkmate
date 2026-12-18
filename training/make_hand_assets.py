@@ -34,6 +34,11 @@ def main():
     ap.add_argument("--eval-images", type=int, default=400)
     ap.add_argument("--yolo-dir", type=Path, help="also export training people's photos for YOLO")
     ap.add_argument("--yolo-images", type=int, default=3000)
+    ap.add_argument(
+        "--paste-packages",
+        action="store_true",
+        help="paste 1-4 labelled procedural packets onto each exported photo (synth.paste_packages)",
+    )
     args = ap.parse_args()
     rng = np.random.default_rng(0)
     z = zipfile.ZipFile(args.archive)
@@ -86,13 +91,23 @@ def main():
                 continue
             if exported >= args.yolo_images:
                 break
-            (args.yolo_dir / "images" / f"real_{exported:05d}.jpg").write_bytes(z.read(n))
-            (args.yolo_dir / "labels" / f"real_{exported:05d}.txt").write_text(
-                "".join(
-                    f"1 {x + w / 2:.6f} {y + h / 2:.6f} {w:.6f} {h:.6f}\n"
-                    for x, y, w, h in a["bboxes"]
-                )
-            )
+            lines = [
+                f"1 {x + w / 2:.6f} {y + h / 2:.6f} {w:.6f} {h:.6f}\n" for x, y, w, h in a["bboxes"]
+            ]
+            raw = z.read(n)
+            if args.paste_packages:
+                # Labelled packets on real photos, so "real-looking" stops meaning "no packet".
+                from checkmate.synth import paste_packages
+
+                img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                hands_xyxy = [(x, y, x + w, y + h) for x, y, w, h in a["bboxes"]]
+                img, packets = paste_packages(img, rng, avoid=hands_xyxy)
+                lines += [
+                    f"{c} {cx:.6f} {cy:.6f} {pw:.6f} {ph:.6f}\n" for c, cx, cy, pw, ph in packets
+                ]
+                raw = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()
+            (args.yolo_dir / "images" / f"real_{exported:05d}.jpg").write_bytes(raw)
+            (args.yolo_dir / "labels" / f"real_{exported:05d}.txt").write_text("".join(lines))
             exported += 1
     hands = np.empty(len(crops), dtype=object)
     hands[:] = crops

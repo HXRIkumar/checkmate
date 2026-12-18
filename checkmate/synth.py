@@ -767,6 +767,41 @@ def make_clip(out, name, seed, fps=FPS, split="fixture", layout="fixed"):
 # Detector training stills
 
 
+def paste_packages(image, rng, avoid=(), count=(1, 4)):
+    """Paste labelled procedural packets onto a real photo, away from the given (hand) boxes.
+
+    Used when mixing real photos that carry hand labels only: without labelled packets in real
+    photos, a detector learns "real-looking image => no packet" (measured: detector v4 found 0.1%
+    of real packaged goods). Returns the image and YOLO labels (class 0, cx cy w h normalized).
+    """
+    image = image.copy()
+    h, w = image.shape[:2]
+    ids = np.zeros((h, w), np.uint8)
+    labels = []
+    for _ in range(int(rng.integers(count[0], count[1] + 1))):
+        pw, ph = (
+            int(rng.integers(int(0.12 * w), int(0.3 * w))),
+            int(rng.integers(int(0.08 * h), int(0.2 * h))),
+        )
+        product = Product("P", package_texture(rng, pw, ph), package_mask(rng, pw, ph))
+        for _ in range(20):
+            cx, cy = rng.uniform(0.15 * w, 0.85 * w), rng.uniform(0.15 * h, 0.85 * h)
+            box = (cx - pw * 0.7, cy - ph * 0.7, cx + pw * 0.7, cy + ph * 0.7)
+            clear = all(
+                min(box[2], r * w) <= max(box[0], x * w) or min(box[3], b * h) <= max(box[1], y * h)
+                for x, y, r, b in avoid
+            )
+            if clear:
+                x0, y0, x1, y1 = _paste(
+                    image, ids, product, cx, cy, float(rng.uniform(-40, 40)), 0, 1
+                )
+                labels.append(
+                    (PACKAGE, (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h)
+                )
+                break
+    return image, labels
+
+
 def random_zones(rng):
     gap = rng.uniform(0.04, 0.12)
     top = rng.uniform(0.03, 0.12)
