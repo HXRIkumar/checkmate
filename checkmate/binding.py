@@ -73,8 +73,11 @@ class Unit:
 
 
 class Binder:
-    def __init__(self, zones, pad, cfg):
+    def __init__(self, zones, pad, cfg, appearance=None):
         self.zones, self.pad, self.cfg = {k: tuple(v) for k, v in zones.items()}, tuple(pad), cfg
+        # (signature, similarity): the colour histogram by default, or a learned embedding
+        # (checkmate.appearance) whose thresholds are set in the same config section.
+        self.signature, self.similarity = appearance or (signature, similarity)
         self.units = {}
         self.owner = {}
         self.unbound_seen = {}
@@ -118,7 +121,7 @@ class Binder:
         if len(waiting) == 1 and len(candidates) == 1:
             unit, t = waiting[0], candidates[0]
             unit.track, unit.bound_ms, unit.last, unit.last_ms = t.track_id, ms, t.center, ms
-            unit.sig = signature(frame, t.box)
+            unit.sig = self.signature(frame, t.box)
             self.owner[t.track_id] = unit.unit
             self._note(ms, "bind", unit.unit, t.track_id, box=list(t.box))
         for unit in waiting:
@@ -176,7 +179,7 @@ class Binder:
             elif unit.crossed and clear:
                 # After two packets overlapped, the tracker's identities must be re-confirmed
                 # against the scan-time appearance before the unit counts as itself again.
-                score = similarity(unit.sig, signature(frame, t.box))
+                score = self.similarity(unit.sig, self.signature(frame, t.box))
                 unit.crossed = score < cfg.verify_similarity
                 self._note(
                     ms,
@@ -235,8 +238,8 @@ class Binder:
             overlap(seen[a].box, seen[b].box) >= 0.3 for a, b in combinations(crossed, 2)
         ):
             return seen
-        crops = [signature(frame, seen[n].box) for n in crossed]
-        sim = np.array([[similarity(self.units[a].sig, c) for c in crops] for a in crossed])
+        crops = [self.signature(frame, seen[n].box) for n in crossed]
+        sim = np.array([[self.similarity(self.units[a].sig, c) for c in crops] for a in crossed])
         # Only packets that actually overlapped each other may exchange identities.
         for i, a in enumerate(crossed):
             for j, b in enumerate(crossed):
@@ -286,7 +289,7 @@ class Binder:
                 reach = cfg.rebind_radius + 0.0004 * min(2000, ms - (u.last_ms or ms))
                 if dist(t.center, u.last) > reach:
                     continue
-                score = similarity(u.sig, signature(frame, t.box))
+                score = self.similarity(u.sig, self.signature(frame, t.box))
                 if score >= cfg.rebind_similarity:
                     pairs[(u.unit, t.track_id)] = score
         for (name, tid), score in pairs.items():

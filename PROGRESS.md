@@ -1,7 +1,30 @@
 # PROGRESS — overnight session 18 Dec 2026 (branch `night-1218`)
 
-Live log for Hari. Newest first. Every accuracy number produced tonight is on **SIMULATED**
-clips. Zero real packing recordings exist yet.
+Live log for Hari. Newest first.
+
+## Night 2: real footage (19 Dec, from 02:05 IST)
+
+Hari's recordings arrived: 12 development clips (session 1) and 6 test clips (session 2, phone
+re-mounted), plus product photos P1-P7. Plan for the night: label, train on session 1 only,
+evaluate once on session 2, report every training round. Details: `docs/REAL_FOOTAGE.md`.
+
+- **02:10** Ingest: every clip carries a wrong -90° rotation tag (phone pointing straight down);
+  fixed 180° turn instead, one re-encode, `checkmate prepare`, hashes in `manifest.json`.
+- **02:20-02:45** Session-2 labels written by hand (1 fps sheets, then 200 ms zoom strips): 30
+  scans, 35 box events, zones measured on the empty frame. Hashes committed in `774c89a`
+  **before any model touched a session-2 frame**. A second, independent labelling pass
+  (separate agent, no access to the first) is running for comparison.
+- **02:40** Session-1 event labels: three labelling agents in parallel (for tuning only).
+- **02:45** Colab T4 (free): Grounding DINO auto-labels on every session-1 clip, v6 as
+  cross-check, then SAM 2 cutouts of every object for copy-paste composites.
+- Written, waiting for data: `training/audit_labels.py` (drops trays/pad read as "box", adopts
+  confident student boxes, split by clip), `training/real_composites.py` (new arrangements of
+  real cutouts, hands kept on top, visibility-aware labels), `training/train_real.py`
+  (validation on held-out real clips), `training/sku_probe.py` (which product is on the pad).
+
+## Night 1 (18 Dec)
+
+Every accuracy number in this part is on **SIMULATED** clips: no real recordings existed yet.
 
 ## Done
 - **04:40** System frozen: commit `b1aeec4`, tag `sim-frozen-v1`, config digest

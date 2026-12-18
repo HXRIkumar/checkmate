@@ -1,0 +1,7 @@
+# Apple silicon profile with detector r2: v6 fine-tuned on real frames of the station camera
+# (session 1 only; see docs/REAL_FOOTAGE.md). Identical to mac-coreml.toml except the model file.
+
+[detector]
+model = "models/checkmate-yolo11n-r2-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1
