@@ -33,7 +33,16 @@ Nothing below depends on temporary folders; private data and models stay git-ign
   downloaded to `private/colab/out-*`, sessions stopped.
 - Session `cm-v6` (18 Dec afternoon): `training/colab_cell_v6.py` = v5 recipe + 3,000 RPC
   overhead checkout images (test split) with pasted real hands. Finished, fetched to
-  `private/colab/out-v6`, installed, session stopped. **No Colab session is running.**
+  `private/colab/out-v6`, installed, session stopped.
+- Session `cm-teach` (18 Dec evening): zero-shot teacher benchmark (`training/colab_cell_teachers.py`)
+  and an auto-label test; results in `private/results/teacher-probe.json`; stopped.
+- **In flight (18 Dec, ~22:15 IST): session `cm-arch`** running `training/colab_cell_arch.py`
+  (RF-DETR Nano 12 epochs, then YOLO26n 25 epochs, both on exactly the v6 data; log
+  `/content/train-arch.log`, outputs `/content/out-rfdetr` and `/content/out-arch`). Check with
+  `colab ssh -s cm-arch -i private/colab/key -- tail -c 400 /content/train-arch.log`; fetch with
+  `tar` + `colab download` as in `training/colab_run.sh fetch`, then stop the session.
+- Free-tier T4 allocation can fail with HTTP 503 after a long day of use; it came back within
+  about an hour. `.vision/` (PyTorch MPS + transformers) can run the teachers on the Mac instead.
 - Real overhead benchmark data: `private/research/rpc/validation-00000-of-00003.parquet`
   (RPC validation shard, 316 MB, from huggingface.co/datasets/benjamintli/retail-product-checkout;
   CC BY-NC-SA 4.0). Needs `pyarrow` in `.venv` (installed with `uv pip`).

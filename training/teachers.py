@@ -23,16 +23,18 @@ def _classes():
     return [0] * len(PACKAGE_PROMPTS) + [1] * len(HAND_PROMPTS), [*PACKAGE_PROMPTS, *HAND_PROMPTS]
 
 
-def _nms(dets, iou=0.6):
-    """Class-wise NMS across prompts (several prompts can fire on one object)."""
+def _nms(dets, iou=0.6, cross_class_iou=0.8):
+    """Class-wise NMS across prompts (several prompts can fire on one object), then one class
+    per object: a near-identical box of the other class with a lower score is dropped."""
     import torch
-    from torchvision.ops import batched_nms
+    from torchvision.ops import batched_nms, nms
 
     if not dets:
         return []
     boxes = torch.tensor([d[2] for d in dets], dtype=torch.float32)
     scores = torch.tensor([d[1] for d in dets], dtype=torch.float32)
     keep = batched_nms(boxes, scores, torch.tensor([d[0] for d in dets]), iou)
+    keep = keep[nms(boxes[keep], scores[keep], cross_class_iou)]
     return [dets[i] for i in keep.tolist()]
 
 
@@ -87,27 +89,48 @@ class GroundingDino:
         self.device, self.min_score, self.torch = device, min_score, torch
         self.cls, self.texts = _classes()
 
+        # Class of each query from its token scores: the best package-prompt token against the
+        # best hand-prompt token. (Matching the decoded phrase text instead gave one packet two
+        # boxes, one per class, when a query's phrase mixed both prompts.)
+        self.prompt, spans, start = "", [], 0
+        for text in self.texts:
+            spans.append((start, start + len(text)))
+            self.prompt += text + ". "
+            start = len(self.prompt)
+        self.prompt = self.prompt.strip()
+        offsets = self.processor.tokenizer(self.prompt, return_offsets_mapping=True)[
+            "offset_mapping"
+        ]
+        self.tokens = [[], []]
+        for t, (a, b) in enumerate(offsets):
+            for (s, e), c in zip(spans, self.cls, strict=True):
+                if b > a and a >= s and b <= e:
+                    self.tokens[c].append(t)
+
     def __call__(self, images):
         out = []
-        prompt = ". ".join(self.texts) + "."
         for img in images:
-            h, w = img.shape[:2]
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            inputs = self.processor(images=rgb, text=prompt, return_tensors="pt").to(self.device)
+            inputs = self.processor(images=rgb, text=self.prompt, return_tensors="pt").to(
+                self.device
+            )
             with self.torch.no_grad():
                 res = self.model(**inputs)
-            r = self.processor.post_process_grounded_object_detection(
-                res,
-                inputs.input_ids,
-                threshold=self.min_score,
-                text_threshold=self.min_score,
-                target_sizes=[(h, w)],
-            )[0]
-            labels = r.get("text_labels", r.get("labels"))
+            probs = res.logits.sigmoid()[0]  # queries x text tokens
+            per_class = self.torch.stack([probs[:, t].max(dim=1).values for t in self.tokens], 1)
+            scores, classes = per_class.max(dim=1)
+            boxes = res.pred_boxes[0]  # cx, cy, w, h normalized to the image
+            keep = (scores >= self.min_score).nonzero().flatten().tolist()
             dets = []
-            for s, lab, b in zip(r["scores"].tolist(), labels, r["boxes"].tolist(), strict=True):
-                cls = 1 if any(p in str(lab) for p in HAND_PROMPTS) else 0
-                dets.append((cls, float(s), [b[0] / w, b[1] / h, b[2] / w, b[3] / h]))
+            for i in keep:
+                cx, cy, bw, bh = boxes[i].tolist()
+                box = [
+                    max(0.0, cx - bw / 2),
+                    max(0.0, cy - bh / 2),
+                    min(1.0, cx + bw / 2),
+                    min(1.0, cy + bh / 2),
+                ]
+                dets.append((int(classes[i]), float(scores[i]), box))
             out.append(_nms(dets))
         return out
 

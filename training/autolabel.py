@@ -138,6 +138,10 @@ def main():
                     "teacher_boxes": len(t),
                     "teacher_only": len(teacher_only),
                     "student_only": len(student_only),
+                    # [class, score, x0, y0, x1, y1]: scores for the review page, and the
+                    # student's extra boxes as one-click suggestions there.
+                    "teacher": [[c, round(s, 3), *map(float, b)] for c, s, b in t],
+                    "suggestions": [[c, round(s, 3), *map(float, b)] for c, s, b in student_only],
                     "_draw": (frame, t, student_only),
                 }
             )
