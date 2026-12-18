@@ -59,6 +59,9 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
   appearance verification against the scan-time crop, Hungarian swap repair among packets
   that overlapped (fired on dev clips with perfect boxes; re-links are checked against ground
   truth in every evaluation).
+- **Real-data detector work on a free T4, every step measured:** five detector versions; real-hand
+  recall on 502 hands of held-out people 69 → 449 (99% precision) after diagnosing a context gap
+  and then a partial-label shortcut ("real photo ⇒ no packet") and fixing each with an ablation.
 - **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
   errors — every fix was found by tracing a failure to its layer, on development data only.
 - **Observed vs inferred, explicitly.** A packet hidden inside the hand that carries it is linked
@@ -144,11 +147,11 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 
 ## Limitations (read before trusting a number)
 
-- **Simulated evidence only.** Three detector versions were measured on real photos
-  ([MODEL.md](docs/MODEL.md)): cut-paste of real crops cut false "package" boxes on fruit and
-  vegetables from ~93% (v1) to ~8% (v3), but real-hand recall on 502 hands from held-out people
-  is at best 35/502 at a strict threshold. All versions block every wrongly packed simulated clip;
-  none is ready for real footage without fine-tuning on labelled frames from the real camera.
+- **Simulated packing, real-photo probes.** Five detector versions were measured on real
+  photos ([MODEL.md](docs/MODEL.md)). The recommended v5 finds 449/502 real hands of held-out
+  people at 99% precision and almost never calls produce a "package", but detects only ~10% of
+  real grocery packaging (cartons, cups), and close-up cropped hands are still missed. All versions
+  block every wrongly packed simulated clip. Real packing frames are needed before any real claim.
 - **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
   inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
   See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).

@@ -101,6 +101,41 @@ replace labelled frames from the actual camera. **Next step:** label ~200 frames
 real recordings and fine-tune from `checkmate-yolo11n-v3.pt` (hand-aware, specific) — compare
 with v2 on the same labelled clips before choosing.
 
+## Detectors v4 and v5 — real hand photos in training (18 Dec, measured)
+
+The v3 diagnosis pointed to context, not size: hands were learned only as crops pasted over
+tables. **v4** adds 3,000 whole real photos of HaGRID *training* people (hand boxes only) to the
+v3 data. That fixed hands but revealed a classic partial-label shortcut: with hands labelled and
+packets absent in every real photo, the model learned "real-looking image → no packet".
+**v5** is the one-variable fix: the same 3,000 photos with 1–4 labelled procedural packets pasted
+onto each (clear of the hands, `synth.paste_packages`). Both: 25 epochs on a free T4 (32–33 min,
+disk cache after a RAM-cache out-of-memory kill on the 12.7 GB VM).
+
+| Measured | v1 | v2 | v3 | v4 | **v5** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Real hands of 220 held-out people — recall (conf 0.5, IoU 0.5) | 69/502 | 6/502 | 35/502 | 459/502 | **449/502** |
+| Real hands — precision | 6% | 9% | 13% | 99% | **99%** (449/454) |
+| Real packaged goods with a "package" box | 99% | 94% | 59% | 0.1% | **9.9%** |
+| Fruit / vegetable photos with a "package" box | 91% / 96% | 41% / 42% | 9% / 7% | 0% / 0% | **1.5% / 0.5%** |
+| Fruit photos with a "hand" box | 94% | 3% | 34% | 2% | 7% |
+| Packing, sim-v5 (frozen v1.3): wrong clips blocked | 8/8 | 8/8 | 8/8 | 8/8 | **8/8** |
+| Packing, sim-v5: correct clips released | 9/12 | 8/12 | 8/12 | 9/12 | **9/12** |
+| Packing, sim-v5: units decided correctly | 111/116 | 111/116 | 110/116 | 112/116 | **112/116** |
+
+**Reading it honestly.**
+- The hand result is strong but *within one photo collection*: training and evaluation people
+  are disjoint, the viewpoint and style are shared (frontal gesture photos). Close-up, cropped
+  hands such as the hand-held carton in `private/review/5-real-photo-probe.jpg` are still missed.
+- Real *packaging* is the open gap: pasted flat packets recovered only 0.1% → 9.9% on grocery
+  cartons and cups, which look unlike the flat printed packets the system is built for. The
+  packing camera's own labelled frames are required here.
+- Every version stays safe on the simulated packing task.
+
+**Recommendation:** `configs/mac-coreml-v5.toml` for the first real recordings, and
+`checkmate-yolo11n-v5.pt` as the starting point for fine-tuning on ~200 labelled frames from the
+real station (packets *and* hands labelled). v1 remains the code default so every earlier result
+reproduces.
+
 ## Exports (files are git-ignored; verify by hash)
 
 | File | Format | SHA-256 (first 16) | Notes |
@@ -115,7 +150,9 @@ with v2 on the same labelled clips before choosing.
 | `models/checkmate-yolo11n-v2.pt` | detector v2 checkpoint | `a4ce893b3434d712` | cut-paste real packages + distractors |
 | `models/checkmate-yolo11n-v3.onnx` | detector v3, ONNX dynamic | `0990c4cbaabd9c36` | real hands + distractors |
 | `models/checkmate-yolo11n-v3-static.onnx` | detector v3, static | `bd05793250a5b588` | `configs/mac-coreml-v3.toml` |
-| `models/checkmate-yolo11n-v3.pt` | detector v3 checkpoint | `c323c74163fb696d` | suggested start for real-frame fine-tuning |
+| `models/checkmate-yolo11n-v3.pt` | detector v3 checkpoint | `c323c74163fb696d` | real hand crops + distractors |
+| `models/checkmate-yolo11n-v4.onnx` / `-v4-static.onnx` / `.pt` | detector v4 | `06e1b660fba5cd8d` / `454cd28da4a84110` / `467ec5bfeb6a0f6f` | + 3,000 real hand photos |
+| `models/checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | **detector v5 (recommended)** | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | + pasted labelled packets on the real photos |
 
 The Core ML export on Linux failed (`coremltools` 9.0 vs NumPy ≥ 2.3 scalar cast); the Mac
 conversion uses a narrow, documented shim for that cast.

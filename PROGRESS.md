@@ -60,6 +60,12 @@ clips. Zero real packing recordings exist yet.
   produce photos with a false "package" 7-9% (v1 ~93%, v2 ~41%); real packages detected 59%
   (v2 94%). Fresh sim-v5 packing split: v1/v2/v3 all block 8/8, release 9/8/8 of 12.
   Conclusion: synthetic + cut-paste has reached its ceiling; next is fine-tuning on real frames.
+- **Detectors v4/v5 (real hand photos in training).** v4 mixed 3,000 real HaGRID photos of
+  training people (hands labelled): real hands 459/502 at 99% precision, but real packaging
+  detection collapsed to 0.1% — a partial-label shortcut ("real photo ⇒ no packet"). v5 pastes
+  labelled packets onto those photos (one-variable fix): hands 449/502 at 99%, packaging 9.9%,
+  produce false packets ~1%, simulated packing 8/8 blocked, 9/12 released. **v5 recommended**
+  (`configs/mac-coreml-v5.toml`); real packaging still needs real labelled frames.
 
 ## Next
 1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.
