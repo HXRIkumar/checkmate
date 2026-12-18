@@ -27,9 +27,11 @@ def main():
     ap.add_argument("archive", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--conf", type=float, default=0.5)
+    ap.add_argument("--model", type=Path, help="ONNX detector (default: the configured one)")
     args = ap.parse_args()
     cfg = load()
-    detector = OnnxDetector(cfg.model_path(), ("CPUExecutionProvider",), cfg.detector.input, 0.1)
+    model = args.model or cfg.model_path()
+    detector = OnnxDetector(model, ("CPUExecutionProvider",), cfg.detector.input, 0.1)
     fired = defaultdict(lambda: [0, 0])
     hands = defaultdict(int)
     with zipfile.ZipFile(args.archive) as z:

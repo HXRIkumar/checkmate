@@ -45,9 +45,13 @@ clips. Zero real packing recordings exist yet.
   decision layer, not the detector, had overfit one geometry. Fixed on dev data:
   v1.2 ledger `ambiguous_overlap` 0.80 for per-packet detections (box-corner hypothesis measured
   and refuted first); v1.3 inferred hand-carry continuity (never places or removes; marked).
-- Detector v2 (cut-paste real textures + real distractor negatives): two free-tier sessions were
-  culled while the training process ran detached (kernel idle); third run keeps the kernel busy
-  and is monitored over SSH with a throwaway key in the scratchpad (nothing added to ~/.ssh).
+- **Detector v2** (cut-paste real textures + real distractor negatives): two free-tier sessions
+  were culled while training ran detached (kernel idle); the third kept the kernel busy and
+  finished (25 epochs, 19 min). Real-photo probe: false "package" on fruit/vegetables 91–96% →
+  41%, false "hand" ~93% → ~3%, package sensitivity 99% → 94%. In the frozen v1.3 system on the
+  locked sim-v4 split it matches v1 (10/12 released vs 9/12, 8/8 blocked, 2 wrong decisions each).
+  Recommended for real trials via `configs/mac-coreml-v2.toml`. Colab session stopped.
+- **RESUME.md** names every session, file, tag, model hash and command needed to continue.
 
 ## Next
 1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.

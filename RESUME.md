@@ -26,8 +26,9 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 
 - Check access: `../.venv/bin/colab usage` and `../.venv/bin/colab sessions` (from `CHECKMATE/`).
   If login expired: run `Connect Colab.command` in the parent folder.
-- Sessions used on 18 Dec: `cm` (v1 training, finished), `v2`, `v2b` (lost: free tier culled an
-  idle-looking kernel), `v2c` (detector v2 training — see below), `probe` (GPU check).
+- Sessions used on 18 Dec: `cm` (v1 training), `v2`, `v2b` (lost: free tier culled an
+  idle-looking kernel), `v2c` (v2 training, finished, outputs downloaded, stopped), `probe`.
+  No session is running. `colab usage` may still report one assignment briefly after a stop.
 - Train/monitor/fetch/stop with one script: `zsh training/colab_run.sh start|status|fetch|stop <tag>`
   (`start <tag> --assets` uses the real-photo cut-paste pack `private/assets/grocery-train.npz`,
   rebuilt by `training/make_assets.py`).
@@ -40,7 +41,9 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n-static.onnx` | `42f5b7465e47bf9d` | same, static 1×3×384×640 for the CoreML EP (`configs/mac-coreml.toml`) |
 | `checkmate-yolo11n-int8.onnx` | `f8b8f2fbb05d19e9` | INT8 QDQ, decode head in float (`configs/cpu-int8.toml`) |
 | `checkmate-yolo11n.mlpackage` / `.torchscript` / `.pt` | — | Core ML FP16, TorchScript, Ultralytics checkpoint |
-| `checkmate-yolo11n-v2*.onnx` | see MODEL.md | detector v2 (if its training finished; `configs/mac-coreml-v2.toml`) |
+| `checkmate-yolo11n-v2.onnx` | `572495a191b726cc` | detector v2: cut-paste real textures + hard negatives (25 epochs on T4) |
+| `checkmate-yolo11n-v2-static.onnx` | `d450b76bf23c8616` | v2 for the CoreML EP — **recommended for real trials** (`configs/mac-coreml-v2.toml`) |
+| `checkmate-yolo11n-v2.pt` | `a4ce893b3434d712` | v2 checkpoint, start here for real-frame fine-tuning |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
 
@@ -79,7 +82,8 @@ Summarize any of them: `.venv/bin/python tools/summarize_results.py eval-v4split
 ## Open items
 
 1. Real footage: record (docs/CAPTURE.md), label (`tools/annotator.html`), evaluate.
-2. Detector domain gap: v1 fires on fruit/vegetables in real photos (docs/MODEL.md); v2 adds
-   real-photo negatives; final fix is fine-tuning on real frames.
+2. Detector domain gap: v2 halves false "package" firing on real fruit/vegetable photos and
+   nearly removes false hands, but misses real hands; fine-tune `checkmate-yolo11n-v2.pt` on
+   ~200 labelled real frames (`training/colab_run.sh`).
 3. Full stacking (a packet completely covered by a later one) still holds the seal.
 4. Physical-camera run of `checkmate live`.

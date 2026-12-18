@@ -144,10 +144,11 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 
 ## Limitations (read before trusting a number)
 
-- **Simulated evidence only.** The detector was trained and tested on synthetic scenes. A probe
-  on real product photos shows the domain gap is real: v1 fires "package" on 99% of real packaging
-  but also on 91–96% of fruit and vegetable photos (see [docs/MODEL.md](docs/MODEL.md)). It must
-  be fine-tuned on real frames before any real-world claim.
+- **Simulated evidence only.** The detector was trained on synthetic scenes. A probe on real
+  product photos measured the domain gap: v1 fires "package" on 91–96% of fruit and vegetable
+  photos; v2 (real-photo cut-paste textures and hard negatives) cuts that to 41% and false hands
+  from ~93% to ~3%, with unchanged packing results on the locked split — but it still misses real
+  hands. It must be fine-tuned on real frames before any real-world claim ([MODEL.md](docs/MODEL.md)).
 - **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
   inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
   See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).

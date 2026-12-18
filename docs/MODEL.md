@@ -23,6 +23,47 @@ These numbers show the detector learned the synthetic domain. **They say nothing
 footage**: textures, hands, lighting and camera noise in real recordings differ. Expect a domain
 gap; measure it with `checkmate evaluate` on labelled real clips before any claim.
 
+## Real-photo probe (domain gap, measured)
+
+No real packing footage exists yet, so the closest available real data is the public Grocery
+Store Dataset (Klasson et al., MIT licence): photos of products in a store, not overhead, no box
+labels. `training/domain_probe.py` reports the share of images with at least one confident
+(≥ 0.5) box. On its **test** split:
+
+| Real photos | Images | With a "package" box | With a "hand" box |
+| --- | ---: | ---: | ---: |
+| Packaged goods | 781 | 99.1% | 92% |
+| Fruit | 1,117 | **91.2%** | 94% |
+| Vegetables | 587 | **95.7%** | 93% |
+
+Detector v1 has sensitivity but almost no specificity on real images: trained only on scenes in
+which every textured blob is a packet or a hand, it calls apples "hands" and cabbages "packages"
+(`private/review/5-real-photo-probe.jpg`). This is the main reason no real-world claim is made.
+
+## Detector v2 — cut-paste real crops (18 Dec, measured)
+
+Same architecture and recipe except: half of the packets wear a **real packaging photo**, and
+0–4 **real fruit/vegetable crops** per still are pasted as **unlabelled distractors** (hard
+negatives), both from the Grocery Store Dataset **train** split (`training/make_assets.py`), so
+the probe above (test split) stays disjoint. 4,000 stills, 25 epochs (v1: 40) on a free T4,
+19 min. Synthetic validation: mAP50 0.990, mAP50-95 0.963 (harder val set than v1's).
+
+| Real photos (test split) | v1 "package" | **v2 "package"** | v1 "hand" | **v2 "hand"** |
+| --- | ---: | ---: | ---: | ---: |
+| Packaged goods (781) | 99.1% | 94.4% | 92% | 9.7% |
+| Fruit (1,117) — not packages | 91.2% | **41.3%** | 94% | **3.0%** |
+| Vegetables (587) — not packages | 95.7% | **41.7%** | 93% | **2.6%** |
+
+False "package" firing on non-packages more than halved, false "hand" almost eliminated, at a
+cost of ~5 points of package sensitivity. Still far from usable: 41% false firing, and on the
+sample photo v2 misses a real hand and the carton it holds (synthetic hands are cartoon-like).
+
+Same locked packing split (sim-v4, system v1.3), v1 vs v2: wrong clips blocked 8/8 vs 8/8,
+correct clips released 9/12 vs 10/12, units correct 113/116 vs 112/116, decided wrongly 2 vs 2,
+recall 16/18 vs 16/18, precision 16/16 vs 16/16, IDF1 0.972 vs 0.985. **Recommendation:** use v2
+(`configs/mac-coreml-v2.toml`) for the first real recordings; v1 stays the code default so earlier
+results remain reproducible. The decisive next step is fine-tuning on labelled real frames.
+
 ## Exports (files are git-ignored; verify by hash)
 
 | File | Format | SHA-256 (first 16) | Notes |
@@ -32,6 +73,9 @@ gap; measure it with `checkmate evaluate` on labelled real clips before any clai
 | `models/checkmate-yolo11n.mlpackage` | Core ML ML Program, FP16 | — | Converted on the Mac (`training/export_coreml.py`); confident boxes within 0.41 px of TorchScript |
 | `models/checkmate-yolo11n-int8.onnx` | ONNX QDQ INT8 (static, per-channel) | — | `python -m checkmate bench` creates it; see BENCHMARKS.md for the accuracy check |
 | `models/checkmate-yolo11n.pt` | Ultralytics checkpoint | `2be6561521c059bf` | For further fine-tuning |
+| `models/checkmate-yolo11n-v2.onnx` | detector v2, ONNX dynamic | `572495a191b726cc` | cut-paste real crops |
+| `models/checkmate-yolo11n-v2-static.onnx` | detector v2, static 1×3×384×640 | `d450b76bf23c8616` | CoreML EP profile `configs/mac-coreml-v2.toml` |
+| `models/checkmate-yolo11n-v2.pt` | detector v2 checkpoint | `a4ce893b3434d712` | starting point for real-frame fine-tuning |
 
 The Core ML export on Linux failed (`coremltools` 9.0 vs NumPy ≥ 2.3 scalar cast); the Mac
 conversion uses a narrow, documented shim for that cast.

@@ -61,7 +61,12 @@ cannot see through the occluder and answers UNCERTAIN, as intended.
 | 16/18 (both misses are the hidden releases) | 16/16 | 0/16 | median 533 ms, p95 542 ms (incl. 400 ms dwell) | 114/114 | 11/11 | 99.9% / 99.8% | 89% | 0.994 / 0.972 |
 
 Per session: sim-500 56/58 units, 4/6 released, 4/4 blocked; sim-501 57/58 units, 5/6
-released, 4/4 blocked. The three non-matching units: one abstention (path lost while hovering)
+released, 4/4 blocked.
+
+Detector v2 (trained before this split was evaluated, see MODEL.md) in the same frozen v1.3
+system on the same split: 8/8 blocked, 10/12 released, 112/116 units correct, 2/116 decided
+wrongly, recall 16/18, precision 16/16, 0/16 clean false alerts, IDF1 0.985 — equal within noise,
+with far better specificity on real photos. The three non-matching units: one abstention (path lost while hovering)
 and two corrections that were made but not seen (the alert stays open — the safe direction).
 
 ## How the system got here — every row is a first look at a fresh split
