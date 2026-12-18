@@ -19,13 +19,13 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from checkmate.detectors import OnnxDetector
+from checkmate.detectors import open_detector
 from checkmate.evaluate import _iou, wilson
 from checkmate.schema import HAND
 
 
 def probe(model, images, meta, conf, iou=0.5):
-    det = OnnxDetector(model, ("CPUExecutionProvider",), (384, 640), 0.1)
+    det = open_detector(model, ("CPUExecutionProvider",), (384, 640), 0.1)
     tp = fp = fn = 0
     for raw, m in zip(images, meta, strict=True):
         img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)

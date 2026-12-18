@@ -75,6 +75,16 @@ class DetectorGeometryTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
         np.testing.assert_allclose(out[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-3)
         self.assertEqual(out[0].cls, PACKAGE)
+        # DETR (RF-DETR) layout: normalized cx cy w h per query, logits per class column.
+        from checkmate.detectors import DetrDetector
+
+        detr = DetrDetector.__new__(DetrDetector)
+        detr.conf, detr.class_map = 0.5, (-1, 0, 1)  # column 0 unused, then package, hand
+        boxes = np.array([[0.2, 0.2, 0.2, 0.2], [0.5, 0.5, 0.1, 0.1], [0.7, 0.7, 0.1, 0.1]])
+        logits = np.array([[9.0, 3.0, -3.0], [-9.0, -3.0, 2.0], [-9.0, -4.0, -4.0]])
+        got = detr._decode(boxes, logits)
+        self.assertEqual([(d.cls, round(d.score, 2)) for d in got], [(PACKAGE, 0.95), (HAND, 0.88)])
+        np.testing.assert_allclose(got[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-6)
         # NMS-free (YOLO26) layout: rows of x0 y0 x1 y1 score class, already final.
         det.end2end = True
         rows = np.array([[x0, y0, x1, y1, 0.9, 1], [0, 0, 5, 5, 0.05, 0]], np.float32)

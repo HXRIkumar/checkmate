@@ -171,10 +171,10 @@ class Student:
     def __init__(self, path, min_score=0.02):
         from pathlib import Path
 
-        from checkmate.detectors import OnnxDetector
+        from checkmate.detectors import open_detector
 
         self.name = Path(path).stem
-        self.det = OnnxDetector(Path(path), ("CPUExecutionProvider",), (384, 640), min_score)
+        self.det = open_detector(Path(path), ("CPUExecutionProvider",), (384, 640), min_score)
 
     def __call__(self, images):
         return [[(d.cls, d.score, list(d.box)) for d in self.det([img])[0]] for img in images]

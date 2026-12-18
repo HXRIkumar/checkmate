@@ -122,8 +122,8 @@ def _build(data):
         raise ValueError(f"unknown config sections: {sorted(unknown)}")
     cfg = Config(**{k: _section(cls, data.get(k, {}), k) for k, cls in sections.items()})
     d, t, b = cfg.detector, cfg.tracker, cfg.binding
-    if d.kind not in ("onnx", "oracle"):
-        raise ValueError("detector.kind must be onnx or oracle")
+    if d.kind not in ("onnx", "detr", "oracle"):
+        raise ValueError("detector.kind must be onnx, detr or oracle")
     if not 0 < d.conf <= t.low < t.high <= t.new_track <= 1:
         raise ValueError("need 0 < detector.conf <= tracker.low < high <= new_track <= 1")
     if not 0 <= t.low < t.high <= 1 or d.batch < 1 or len(d.input) != 2:

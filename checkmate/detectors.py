@@ -150,6 +150,117 @@ class OnnxDetector:
         }
 
 
+class DetrDetector:
+    """DETR-family detector (RF-DETR export) through ONNX Runtime.
+
+    One input (B, 3, H, W): RGB resized to the square input (no letterbox), ImageNet-normalized.
+    Two outputs: boxes (B, queries, 4) as normalized cx, cy, w, h, and class logits
+    (B, queries, C). Every query is one candidate object, so there is no NMS. `class_map` maps
+    logit columns to our classes (-1 = ignore); it is read from the training labels' order.
+    """
+
+    name = "detr-onnx"
+    MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+    STD = np.array([0.229, 0.224, 0.225], np.float32)
+
+    def __init__(
+        self, model, providers=("CPUExecutionProvider",), conf=0.1, class_map=None, threads=4
+    ):
+        import onnxruntime as ort
+
+        model = Path(model)
+        if not model.is_file():
+            raise ValueError(f"detector model not found: {model}")
+        if class_map is None:  # sidecar written at export: logit column -> our class (-1 none)
+            sidecar = model.with_suffix(".classes.json")
+            class_map = json.loads(sidecar.read_text()) if sidecar.is_file() else (0, 1)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        available = set(ort.get_available_providers())
+        chosen = [p for p in providers if p in available] or ["CPUExecutionProvider"]
+        self.session = ort.InferenceSession(str(model), options, providers=chosen)
+        self.input = self.session.get_inputs()[0]
+        self.size = tuple(int(v) for v in self.input.shape[2:4])
+        outs = self.session.get_outputs()
+        self.box_out = next(i for i, o in enumerate(outs) if o.shape[-1] == 4)
+        self.logit_out = 1 - self.box_out
+        self.conf, self.class_map = conf, tuple(class_map)
+        self.providers = self.session.get_providers()
+        self.model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
+        self.timing = {"preprocess": [], "inference": [], "postprocess": []}
+
+    def _decode(self, boxes, logits):
+        scores = 1 / (1 + np.exp(-logits.astype(np.float32)))
+        out = []
+        for col, cls in enumerate(self.class_map):
+            if cls < 0 or col >= scores.shape[1]:
+                continue
+            for q in np.flatnonzero(scores[:, col] >= self.conf):
+                # A query counts once, under its best mapped class.
+                best = max(
+                    (c for c, k in enumerate(self.class_map) if k >= 0 and c < scores.shape[1]),
+                    key=lambda c: scores[q, c],
+                )
+                if best != col:
+                    continue
+                cx, cy, w, h = boxes[q]
+                box = tuple(
+                    float(np.clip(v, 0, 1))
+                    for v in (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                )
+                if box[2] - box[0] > 1e-3 and box[3] - box[1] > 1e-3:
+                    out.append(Detection(box, round(float(scores[q, col]), 4), int(cls)))
+        return out
+
+    def __call__(self, frames, times=None):
+        import time
+
+        t0 = time.perf_counter()
+        h, w = self.size
+        x = np.stack(
+            [
+                (
+                    cv2.cvtColor(cv2.resize(f, (w, h)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+                    - self.MEAN
+                )
+                / self.STD
+                for f in frames
+            ]
+        ).transpose(0, 3, 1, 2)
+        t1 = time.perf_counter()
+        outs = self.session.run(None, {self.input.name: np.ascontiguousarray(x)})
+        t2 = time.perf_counter()
+        results = [
+            self._decode(b, lg)
+            for b, lg in zip(outs[self.box_out], outs[self.logit_out], strict=True)
+        ]
+        t3 = time.perf_counter()
+        n = len(frames)
+        self.timing["preprocess"].append((t1 - t0) * 1000 / n)
+        self.timing["inference"].append((t2 - t1) * 1000 / n)
+        self.timing["postprocess"].append((t3 - t2) * 1000 / n)
+        return results
+
+    def describe(self):
+        return {
+            "detector": self.name,
+            "providers": self.providers,
+            "model_sha256": self.model_sha256,
+            "input": list(self.size),
+            "class_map": list(self.class_map),
+        }
+
+
+def open_detector(model, providers=("CPUExecutionProvider",), size=(384, 640), conf=0.1, **kw):
+    """The right adapter for an ONNX detector: two outputs with a box tensor means DETR."""
+    import onnxruntime as ort
+
+    outs = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"]).get_outputs()
+    if len(outs) == 2 and any(o.shape[-1] == 4 for o in outs):
+        return DetrDetector(model, providers, conf, **kw)
+    return OnnxDetector(model, providers, size, conf)
+
+
 class OracleDetector:
     """Ground-truth boxes from a simulated clip, optionally degraded. Ablation only."""
 
