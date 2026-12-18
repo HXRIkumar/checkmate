@@ -65,7 +65,7 @@ convolution stacks. **Lesson: never report a quantized speed-up without its accu
 
 ## End-to-end pipeline (offline replay of SIMULATED 960 × 540 video)
 
-| Machine | Detector backend | Batch | FPS | Latency decode → decision, mean / worst-clip p95 | Notes |
+| Machine | Detector backend | Batch | FPS | Latency frame decoded → binder output, mean / worst-clip p95 (ledger step adds < 0.1 ms) | Notes |
 | --- | --- | ---: | ---: | --- | --- |
 | **M4** | **CoreML EP, static (configs/mac-coreml.toml)** | 1 | **71.4** | **11.3 ms / 18.7 ms** | dev split, 8,656 frames |
 | M4 | ORT CPU FP32 (configs/default.toml) | 1 | 18.3 | 51.8 ms / 457 ms | same clips, heavy external load |

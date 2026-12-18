@@ -56,13 +56,15 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
   class-separated two-stage association.
 - **Identity that survives overlap.** Measured failure: tracker ID swaps when a carried packet
   passes over resting ones, even with perfect boxes. Fix: occlusion-aware crossing handling,
-  appearance verification against the scan-time crop, Hungarian swap repair.
+  appearance verification against the scan-time crop, Hungarian swap repair among packets
+  that overlapped (fired on dev clips with perfect boxes; re-links are checked against ground
+  truth in every evaluation).
 - **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
   errors — every fix tonight was found by tracing a failure to its layer.
 - **Evaluation that cannot flatter itself:** five metric levels, Wilson 95% intervals with counts,
   locked test split by session/seed, SIMULATED vs RECORDED never pooled, an unobservable event
   answered `UNCERTAIN` scored as correct and a guess scored as wrong.
-- **Tamper-evident runs:** source/plan/trace/code hashes; `audit` replays every decision from
+- **Tamper-evident runs:** source/plan/trace/code hashes; `audit` replays every ledger state from
   stored evidence.
 
 ## Results — SIMULATED locked test split

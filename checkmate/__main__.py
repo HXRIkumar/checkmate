@@ -110,6 +110,12 @@ def main():
     p.add_argument("--dev-seeds", type=int, nargs="*", default=[100])
     p.add_argument("--test-seeds", type=int, nargs="*", default=[200, 201])
     p.add_argument("--scenarios", nargs="*")
+    p.add_argument(
+        "--layout",
+        choices=("fixed", "session"),
+        default="session",
+        help="session: bag/pad geometry drawn per seed (one seed = one session)",
+    )
     p = sub.add_parser("demo", help="SIMULATED end-to-end demo: clip, analysis, audit, video")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--scenario", default="swap_fix")
@@ -169,7 +175,10 @@ def main():
             from .synth import build_dataset
 
             manifest = build_dataset(
-                args.out, {"dev": args.dev_seeds, "test": args.test_seeds}, args.scenarios
+                args.out,
+                {"dev": args.dev_seeds, "test": args.test_seeds},
+                args.scenarios,
+                layout=args.layout,
             )
             print(f"Rendered {len(manifest['clips'])} SIMULATED clips into {args.out}")
             return

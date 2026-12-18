@@ -17,7 +17,8 @@ clips. Zero real packing recordings exist yet.
   val mAP50 0.9997 / mAP50-95 0.984. T4 benchmark: ORT CUDA 4.0 ms (b1), PyTorch FP16 749 img/s (b32).
 - **04:05–04:20** Dev-split failure tracing with the oracle detector: 40/59 → 54/58. Fixes:
   crossing detection over coasting tracks + appearance swap repair; opt-in ledger `bridge_ms`
-  (gap ≤ 220 ms, the ledger's own documented limit; off by default, audited); identity doubt grace.
+  (gap ≤ 220 ms, the ledger's own documented limit; Ledger default 0, learned config 220, audited);
+  identity doubt grace.
 - **03:55–04:05** Config, ONNX/oracle detectors, binder, verdict states, alerts, pipeline,
   evaluation harness, CLI, 60 tests (all pass), HTML annotator (47 headless checks).
 - **03:45** Synthetic scene generator; ByteTrack from scratch; T4 training launched.

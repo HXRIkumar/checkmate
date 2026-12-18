@@ -867,11 +867,11 @@ def export_yolo(out, n_train=3000, n_val=400, seed=0):
 
 
 def _clip_job(args):
-    out, name, seed = args
-    return make_clip(Path(out) / f"{name}-s{seed}", name, seed)
+    out, name, seed, layout = args
+    return make_clip(Path(out) / f"{name}-s{seed}", name, seed, layout=layout)
 
 
-def build_dataset(out, seeds_by_split, scenarios=None, workers=8):
+def build_dataset(out, seeds_by_split, scenarios=None, workers=8, layout="fixed"):
     """Scripted clips for every scenario and seed, with a manifest recording each clip's split.
 
     Splits are by whole clip and by seed (one seed = one simulated session): no test clip
@@ -886,7 +886,7 @@ def build_dataset(out, seeds_by_split, scenarios=None, workers=8):
     for split, seeds in seeds_by_split.items():
         for seed in seeds:
             for name in scenarios:
-                jobs.append((str(out), name, seed))
+                jobs.append((str(out), name, seed, layout))
                 split_of[f"{name}-s{seed}"] = split
     with Pool(workers) as pool:
         clips = pool.map(_clip_job, jobs)
@@ -895,6 +895,7 @@ def build_dataset(out, seeds_by_split, scenarios=None, workers=8):
         "generator": "checkmate.synth",
         "note": "Procedurally rendered scenes with scripted events. Not captured footage.",
         "splits": {k: sorted(v) for k, v in seeds_by_split.items()},
+        "layout": layout,
         "clips": [{**c, "split": split_of[c["clip"]]} for c in clips],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

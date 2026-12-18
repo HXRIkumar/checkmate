@@ -63,7 +63,7 @@ scorer. Comparisons between them are therefore like for like.
 | ByteTrack | Keep identity through partial hand occlusion | Packets under fingers get low detector scores; one-stage trackers drop them | SORT (drops low-score boxes), DeepSORT/BoT-SORT (ReID network, overkill for ≤10 packets) | ~0.1–0.3 ms/frame |
 | ms-clock Kalman | Phone video has variable frame rate | Existing media.py rejects fabricated constant frame rates | Frame-index tracking (wrong under VFR) | none |
 | Appearance verify + repair | Tracker swaps identities when packets overlap | Measured: oracle boxes still produced swaps in 6 of 10 dev clips | Appearance in the tracker cost (always-on, slower); ReID CNN (needs training data) | One HSV histogram per crossed unit per frame |
-| Ledger `bridge_ms` | One missing detection permanently broke a path | Measured dropouts of 1–4 frames under hands; ledger's documented limit is 220 ms | Interpolating boxes (creates evidence that was not seen) | none; off by default |
+| Ledger `bridge_ms` | One missing detection permanently broke a path | Measured dropouts of 1–4 frames under hands; ledger's documented limit is 220 ms | Interpolating boxes (creates evidence that was not seen) | none; the Ledger default is 0 (classical runs unchanged), the learned config sets 220 ms |
 | Oracle detector | Separate perception errors from association/decision errors | Needed to attribute failures correctly | — | Simulated clips only (refused for recordings) |
 
 ## Timestamps
