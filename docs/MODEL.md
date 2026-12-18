@@ -174,16 +174,17 @@ it has scored seven detectors, so it ranks them but is no longer a fresh claim).
 | Measured | YOLO11n (v6) | YOLO26n | RF-DETR Nano |
 | --- | ---: | ---: | ---: |
 | Parameters / licence | 2.6M · AGPL | 2.4M · AGPL | 30M · Apache 2.0 |
-| Training (free T4) | 62 min, 25 epochs | 68 min, 25 epochs | 4 epochs × ~9 min so far (box matching runs on the 2-core CPU) |
-| Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | **0.996 · 2,847/2,898** |
-| RPC images with every product found | 338/400 | 346/400 | **357/400** |
-| Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | **0.991 · 492/502** |
+| Training (free T4) | 62 min, 25 epochs | 68 min, 25 epochs | 7 epochs × ~9-10 min, stopped by choice (still improving; box matching runs on the 2-core CPU) |
+| Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | **0.996 · 2,860/2,898** |
+| RPC images with every product found | 338/400 | 346/400 | **371/400** |
+| Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | **0.992 · 494/502** |
 | Simulated packing: blocked · released · units | 8/8 · 9/12 · 111/116 | 8/8 · 10/12 · 112/116 | – |
 | Mac M4, p50 per frame | 2.91 ms (Core ML) | 2.72 ms (Core ML) | 72 ms (CPU); 143 ms via Core ML EP |
 
-RF-DETR Nano is the most accurate on both real benchmarks after only four epochs, and the
-gap is largest where it matters most for generalization: real hands of people never seen
-(448 → 492 of 502, precision 98.6%). It is ~25× slower on the Mac (DINOv2 backbone, 384×384
+RF-DETR Nano is the most accurate on both real benchmarks after seven epochs (numbers are the
+best-EMA checkpoint, `models/checkmate-rfdetr-nano.onnx`; the epoch-3 export scored 2,847 and
+492), and the gap is largest where it matters most for generalization: real hands of people
+never seen (448 → 494 of 502, precision 98.8%). It is ~25× slower on the Mac (DINOv2 backbone, 384×384
 input; the ONNX Runtime Core ML provider falls back to the CPU for parts of it), so it fits
 offline analysis of recordings and GPU machines, not the 30 fps live loop. Decision: YOLO in
 the live loop; RF-DETR for offline analysis and as the starting point if real footage shows

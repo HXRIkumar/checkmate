@@ -36,11 +36,18 @@ Nothing below depends on temporary folders; private data and models stay git-ign
   `private/colab/out-v6`, installed, session stopped.
 - Session `cm-teach` (18 Dec evening): zero-shot teacher benchmark (`training/colab_cell_teachers.py`)
   and an auto-label test; results in `private/results/teacher-probe.json`; stopped.
-- **In flight (18 Dec, from ~23:55 IST): session `cm-arch`.** YOLO26n finished (fetched to
+- Session `cm-arch` (18-19 Dec night), now **stopped**; history kept below.
+- **No Colab session is running** (19 Dec ~00:45 IST). Waiting for Hari's footage.
+- Earlier note on `cm-arch`: YOLO26n finished (fetched to
   `private/colab/out-arch`, installed). RF-DETR Nano is training there with
   `training/colab_cell_rfdetr.py` (log `/content/train-rfdetr.log`, outputs
-  `/content/out-rfdetr`, ~17 min per epoch because box matching runs on the 2-core CPU); the
-  plan is to stop it after ~4 epochs and export the best checkpoint. Check with
+  `/content/out-rfdetr`, ~9-10 min per epoch, 12 epochs planned, ends ~01:00 IST). The epoch-3
+  checkpoint was exported (`training/rfdetr_export.py /content/rfdetr-ep3.pth --out
+  /content/rfdetr-ep3`, absolute path required) and installed as
+  `models/checkmate-rfdetr-nano-ep3.onnx` (+ `.classes.json`, sha `ca0526e664f47adf`). To finish:
+  export `/content/out-rfdetr/checkpoint_best_ema.pth` the same way, re-run the probes, then
+  `colab stop -s cm-arch`. Do not connect a GPU runtime in the browser meanwhile: the free tier
+  gives one GPU at a time. Check with
   `colab ssh -s cm-arch -i private/colab/key -- tail -c 400 /content/train-arch.log`; fetch with
   `tar` + `colab download` as in `training/colab_run.sh fetch`, then stop the session.
 - Free-tier T4 allocation can fail with HTTP 503 after a long day of use; it came back within
@@ -69,6 +76,7 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | v5: v4 + pasted labelled packets (no non-commercial data); `configs/mac-coreml-v5.toml` |
 | `checkmate-yolo11n-v6.onnx` / `-v6-static.onnx` / `.pt` | `1ff6994203744fb3` / `6bc9d900a6dbcb5c` / `1d3569598e0ec241` | **v6 (recommended, non-commercial: RPC licence)**: v5 + RPC overhead images with pasted hands; `configs/mac-coreml-v6.toml`; start fine-tuning from `.pt` |
 | `checkmate-yolo26n.onnx` / `-static.onnx` / `.pt` | `7d7ca3a77d9aacce` / `069bbef1d504d177` / `16cff88db3a0f971` | YOLO26n on exactly the v6 data (architecture study; ties v6); `configs/mac-coreml-yolo26n.toml` |
+| `checkmate-rfdetr-nano.onnx` (+ `.classes.json`) | `55dbd15f2bf6a4ad` | RF-DETR Nano, v6 data, best EMA after 7 epochs: most accurate on real data, 72 ms/frame on the Mac CPU; `configs/mac-cpu-rfdetr.toml` (points at the epoch-3 file `checkmate-rfdetr-nano-ep3.onnx`, `ca0526e664f47adf`, used for the simulated packing run) |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
 

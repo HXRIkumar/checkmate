@@ -99,6 +99,10 @@ clips. Zero real packing recordings exist yet.
    run of `checkmate live`.
 
 ## Decisions (and why)
+- **19 Dec: Hari lifted the 2 GB per-file download limit** ("you don't have to follow the 2 GB
+  limit"). TensorRT (3.8 GB wheel) is therefore allowed on the Colab VM from now on.
+- **Commit style:** small, self-contained commits as work happens (each passes lint + tests),
+  pushed to GitHub so the history shows the real progression.
 - **Ledger stays the decision authority.** Causal, audited, tested; the learned path emits the
   same Observation stream so audit/score/render are reused unchanged.
 - **YOLO11n on domain-randomized synthetic data**, because no real footage exists. Ultralytics
