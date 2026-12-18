@@ -163,7 +163,9 @@ def main():
     ap.add_argument(
         "--extra-train", help="folder with images/ and labels/ of real photos to mix in"
     )
+    ap.add_argument("--cache", default="ram", help="ram, disk or none (ram OOMs above ~5k images)")
     args = ap.parse_args()
+    args.cache = False if args.cache == "none" else args.cache
     global OUT, DATA
     suffix = f"-{args.tag}" if args.tag else ""
     OUT, DATA = Path(f"/content/out{suffix}"), Path(f"/content/data/synth-det{suffix}")
@@ -199,7 +201,7 @@ def main():
         epochs=args.epochs,
         imgsz=640,
         batch=args.batch,
-        cache="ram",
+        cache=args.cache,
         workers=2,
         seed=0,
         project="/content/runs",
