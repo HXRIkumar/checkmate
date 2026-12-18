@@ -28,30 +28,35 @@ def _shard(args):
 
     from checkmate import synth
 
-    split, start, n, seed = args
+    split, start, n, seed, data, assets_path = args
+    data = Path(data)
+    assets = synth.load_assets(assets_path) if assets_path else None
     rng = np.random.default_rng(seed)
     boxes = 0
     for i in range(start, start + n):
-        frame, labels = synth.random_still(rng)
+        frame, labels = synth.random_still(rng, assets=assets)
         frame = cv2.resize(frame, (640, 360), interpolation=cv2.INTER_AREA)
         cv2.imwrite(
-            str(DATA / "images" / split / f"{i:05d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 92]
+            str(data / "images" / split / f"{i:05d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 92]
         )
-        (DATA / "labels" / split / f"{i:05d}.txt").write_text(
+        (data / "labels" / split / f"{i:05d}.txt").write_text(
             "".join(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n" for c, x, y, w, h in labels)
         )
         boxes += len(labels)
     return split, n, boxes
 
 
-def generate(n_train, n_val, procs):
+def generate(n_train, n_val, procs, assets_path=None):
     for split in ("train", "val"):
         (DATA / "images" / split).mkdir(parents=True, exist_ok=True)
         (DATA / "labels" / split).mkdir(parents=True, exist_ok=True)
     jobs = []
     for split, n, base in (("train", n_train, 1000), ("val", n_val, 9000)):
         step = -(-n // (procs * 4))
-        jobs += [(split, s, min(step, n - s), base + s) for s in range(0, n, step)]
+        jobs += [
+            (split, s, min(step, n - s), base + s, str(DATA), assets_path)
+            for s in range(0, n, step)
+        ]
     started = time.time()
     counts = {}
     with Pool(procs) as pool:
@@ -62,7 +67,15 @@ def generate(n_train, n_val, procs):
     (DATA / "data.yaml").write_text(
         f"path: {DATA}\ntrain: images/train\nval: images/val\nnames:\n  0: package\n  1: hand\n"
     )
-    (DATA / "PROVENANCE.txt").write_text("SIMULATED procedural stills from checkmate.synth\n")
+    (DATA / "PROVENANCE.txt").write_text(
+        "SIMULATED procedural stills from checkmate.synth"
+        + (
+            f"; cut-paste real crops from {assets_path} (Grocery Store Dataset train, MIT)"
+            if assets_path
+            else ""
+        )
+        + "\n"
+    )
     counts["seconds"] = round(time.time() - started, 1)
     return counts
 
@@ -144,11 +157,18 @@ def main():
     ap.add_argument("--model", default="yolo11n.pt")
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--skip-data", action="store_true")
+    ap.add_argument("--assets", help="npz from training/make_assets.py (cut-paste real crops)")
+    ap.add_argument("--tag", default="", help="suffix for data/run/output folders, e.g. v2")
+    ap.add_argument("--no-bench", action="store_true")
     args = ap.parse_args()
+    global OUT, DATA
+    suffix = f"-{args.tag}" if args.tag else ""
+    OUT, DATA = Path(f"/content/out{suffix}"), Path(f"/content/data/synth-det{suffix}")
+    run = f"det{suffix}"
     OUT.mkdir(parents=True, exist_ok=True)
     info = {"args": vars(args), "python": platform.python_version()}
     if not args.skip_data:
-        info["dataset"] = generate(args.train, args.val, os.cpu_count() or 2)
+        info["dataset"] = generate(args.train, args.val, os.cpu_count() or 2, args.assets)
         print("dataset", info["dataset"], flush=True)
     import torch
     import ultralytics
@@ -170,7 +190,7 @@ def main():
         workers=2,
         seed=0,
         project="/content/runs",
-        name="det",
+        name=run,
         exist_ok=True,
         patience=12,
         close_mosaic=5,
@@ -182,14 +202,14 @@ def main():
         verbose=False,
     )
     info["train_seconds"] = round(time.time() - started, 1)
-    best = "/content/runs/det/weights/best.pt"
+    best = f"/content/runs/{run}/weights/best.pt"
     val = YOLO(best).val(
         data=str(DATA / "data.yaml"),
         imgsz=640,
         batch=32,
         plots=True,
         project="/content/runs",
-        name="val",
+        name=f"val{suffix}",
         exist_ok=True,
     )
     names = val.names
@@ -222,8 +242,8 @@ def main():
             exports[fmt] = f"FAILED: {exc!r}"
         print("export", fmt, exports[fmt], flush=True)
     info["exports"] = exports
-    bench = bench_torch(best)
-    if not exports["onnx"].startswith("FAILED"):
+    bench = [] if args.no_bench else bench_torch(best)
+    if not args.no_bench and not exports["onnx"].startswith("FAILED"):
         bench += bench_ort(exports["onnx"])
     info["bench_gpu"] = bench
     smi = subprocess.run(
@@ -235,8 +255,8 @@ def main():
     info["nvidia_smi"] = smi.strip()
     (OUT / "train_info.json").write_text(json.dumps(info, indent=2))
     subprocess.run(
-        "cp -r /content/runs/det/weights /content/runs/det/results.csv /content/runs/det/*.png "
-        "/content/runs/val /content/out/ 2>/dev/null; true",
+        f"cp -r /content/runs/{run}/weights /content/runs/{run}/results.csv "
+        f"/content/runs/val{suffix} {OUT}/ 2>/dev/null; true",
         shell=True,
         check=False,
     )

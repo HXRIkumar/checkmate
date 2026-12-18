@@ -136,7 +136,7 @@ def analyse(plan_path, source, out, cfg=None, boxes=None):
     report = _record(Path(plan_path), Path(source), out, frames, settings)
     from .verdict import verdicts
 
-    result = verdicts(report, json.loads((out / "binding.json").read_text()))
+    result = verdicts(report, json.loads((out / "binding.json").read_text()), plan["orders"])
     save_json(out / "verdicts.json", result)
     from .alerts import AlertLog
 

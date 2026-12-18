@@ -1,15 +1,17 @@
 """Per-unit packing decisions with evidence. A corrected mistake keeps its original error.
 
 States
-  VERIFIED_CORRECT           observed release into the expected bag, still visible there at the end
-  CONFIRMED_WRONG_PLACEMENT  observed release into another bag (or an extra unit), not corrected
-  WRONG_THEN_CORRECTED       observed wrong release followed by an observed, verified correction
+  VERIFIED_CORRECT           observed release into the expected bag, still there at the end
+  CONFIRMED_WRONG_PLACEMENT  observed release into another bag (or an extra unit) that is not
+                             resolved at the end
+  WRONG_THEN_CORRECTED       observed wrong release, then an observed, verified correction, and
+                             the unit ends where it belongs
   UNSCANNED_ITEM             a packet settled in a bag with no scan behind it
   SCAN_NOT_ASSOCIATED        a scan that could not be tied to exactly one physical packet
   UNCERTAIN                  evidence insufficient (hidden transfer, lost path, unresolved check)
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 STATES = (
     "VERIFIED_CORRECT",
@@ -19,9 +21,29 @@ STATES = (
     "SCAN_NOT_ASSOCIATED",
     "UNCERTAIN",
 )
+DECISIVE = (
+    "VERIFIED_CORRECT",
+    "CONFIRMED_WRONG_PLACEMENT",
+    "WRONG_THEN_CORRECTED",
+    "UNSCANNED_ITEM",
+    "SCAN_NOT_ASSOCIATED",
+)
 
 
-def verdicts(report, binding):
+def _surplus_units(scans, orders):
+    """Units scanned beyond their order's quantity, decided at scan time like the ledger does."""
+    if not orders:
+        return set()
+    seen, surplus = Counter(), set()
+    for scan in scans:
+        key = (scan["sku"], scan["target"])
+        if seen[key] >= list(orders[scan["target"]]).count(scan["sku"]):
+            surplus.add(scan["unit"])
+        seen[key] += 1
+    return surplus
+
+
+def verdicts(report, binding, orders=None):
     """Decisions for every scanned unit plus every unscanned packet the binder reported."""
     events = report["events"]
     final = report["final"]
@@ -31,8 +53,9 @@ def verdicts(report, binding):
     for e in events:
         if e["kind"] == "scan":
             scans[e["unit"]] = e
-        if e.get("unit") in scans or e["kind"] == "scan":
+        if e.get("unit") in scans:
             by_unit[e["unit"]].append(e)
+    surplus_units = _surplus_units(scans.values(), orders)
     units = binding["units"]
     log = defaultdict(list)
     for row in binding["log"]:
@@ -41,12 +64,12 @@ def verdicts(report, binding):
     out = []
     for name, scan in scans.items():
         history = by_unit[name]
-        kinds = [e["kind"] for e in history]
-        surplus = "extra" in kinds
+        surplus = name in surplus_units or any(e["kind"] == "extra" for e in history)
         wrong = [e for e in history if e["kind"] in ("wrong_bag", "extra")]
         fixed = [e for e in history if e["kind"] in ("corrected", "returned")]
         places = [e for e in history if e["kind"] == "place"]
         observed = final["last_known"].get(name)
+        belongs = None if surplus else scan["target"]
         record = {
             "unit": name,
             "sku": scan["sku"],
@@ -62,20 +85,29 @@ def verdicts(report, binding):
                 (r.get("reason") for r in log[name] if r["kind"] == "scan_not_associated"),
                 "never bound to a packet",
             )
-        elif wrong and fixed and fixed[-1]["ms"] > wrong[-1]["ms"]:
-            state = "WRONG_THEN_CORRECTED"
-            reason = (
-                f"{wrong[0]['kind'].replace('_', ' ')} in {wrong[0]['bag']} at {wrong[0]['ms']} ms, "
-                f"verified fix at {fixed[-1]['ms']} ms"
-            )
-            record["first_error_ms"], record["correction_ms"] = wrong[0]["ms"], fixed[-1]["ms"]
         elif wrong:
-            state = "CONFIRMED_WRONG_PLACEMENT"
-            reason = f"observed release into {wrong[-1]['bag']} at {wrong[-1]['ms']} ms"
             record["first_error_ms"] = wrong[0]["ms"]
+            settled = observed == belongs and name not in reviews
+            if fixed and fixed[-1]["ms"] > wrong[-1]["ms"] and settled:
+                state = "WRONG_THEN_CORRECTED"
+                reason = (
+                    f"{wrong[0]['kind'].replace('_', ' ')} in {wrong[0]['bag']} at "
+                    f"{wrong[0]['ms']} ms, verified fix at {fixed[-1]['ms']} ms"
+                )
+                record["correction_ms"] = fixed[-1]["ms"]
+            elif fixed and fixed[-1]["ms"] > wrong[-1]["ms"] and name in reviews:
+                state = "UNCERTAIN"
+                reason = (
+                    f"fixed at {fixed[-1]['ms']} ms, final location unconfirmed: {reviews[name]}"
+                )
+            else:
+                state = "CONFIRMED_WRONG_PLACEMENT"
+                reason = f"observed release into {wrong[-1]['bag']} at {wrong[-1]['ms']} ms"
+                if fixed:
+                    reason += f"; after the fix it ended in {observed or 'no bag'}"
         elif name in reviews:
             state, reason = "UNCERTAIN", reviews[name]
-        elif places and observed == scan["target"]:
+        elif places and observed == belongs:
             state = "VERIFIED_CORRECT"
             reason = f"observed release into {observed} at {places[-1]['ms']} ms"
         else:
@@ -101,65 +133,86 @@ def verdicts(report, binding):
     return {"decisions": out, "counts": counts, "final_status": final["status"]}
 
 
+def _truth_state(target, history):
+    places = [e for e in history if e["kind"] == "place"]
+    location = None
+    for e in history:
+        if e["kind"] == "place":
+            location = e["bag"]
+        elif e["bag"] == location:
+            location = None
+    if target == "unknown":
+        return "UNSCANNED_ITEM", location
+    if target == "extra":
+        return (
+            "WRONG_THEN_CORRECTED" if location is None else "CONFIRMED_WRONG_PLACEMENT"
+        ), location
+    if not places:
+        return "NOT_PLACED", location
+    if all(p["bag"] == target for p in places):
+        return ("VERIFIED_CORRECT" if location == target else "NOT_PLACED"), location
+    return ("WRONG_THEN_CORRECTED" if location == target else "CONFIRMED_WRONG_PLACEMENT"), location
+
+
 def truth_states(truth):
-    """Expected decision per labelled unit, keyed (sku, target). Hidden events expect UNCERTAIN."""
+    """Expected decision per labelled unit.
+
+    Keyed by unit id when the labels carry one (two units of one SKU stay separate), otherwise by
+    (sku, target). A unit with any release labelled observable=false expects UNCERTAIN.
+    """
+    keyed = all("unit" in e for e in truth["events"])
     seq = defaultdict(list)
     for e in truth["events"]:
-        seq[(e["sku"], e["target"])].append(e)
+        seq[e["unit"] if keyed else (e["sku"], e["target"])].append(e)
     out = {}
-    for (sku, target), history in seq.items():
-        places = [e for e in history if e["kind"] == "place"]
-        observable = all(e.get("observable", True) for e in history)
-        if target == "unknown":
-            state = "UNSCANNED_ITEM"
-        elif target == "extra":
-            last = history[-1]
-            state = (
-                "WRONG_THEN_CORRECTED" if last["kind"] == "remove" else "CONFIRMED_WRONG_PLACEMENT"
-            )
-        elif not places:
-            state = "UNCERTAIN"
-        elif all(p["bag"] == target for p in places):
-            state = "VERIFIED_CORRECT"
-        else:
-            location = None
-            for e in history:
-                if e["kind"] == "place":
-                    location = e["bag"]
-                elif e["bag"] == location:
-                    location = None
-            state = "WRONG_THEN_CORRECTED" if location == target else "CONFIRMED_WRONG_PLACEMENT"
-        out[(sku, target)] = {"state": state, "observable": observable}
+    for key, history in seq.items():
+        target = history[0]["target"]
+        state, location = _truth_state(target, history)
+        out[key] = {
+            "sku": history[0]["sku"],
+            "target": target,
+            "state": state,
+            "final": location,
+            "observable": all(e.get("observable", True) for e in history),
+        }
     return out
 
 
 def compare(predicted, truth):
-    """Pair truth units with decisions by (sku, expected). Returns rows for a confusion matrix."""
+    """Pair labelled units with decisions. Returns rows for a confusion matrix.
+
+    Pairs by unit id when the labels carry ids (simulated data, where unit ids equal scan ids),
+    else by (sku, expected order). Unscanned packets pair in order of appearance. Decisions with
+    no labelled unit become rows with truth "NONE".
+    """
+    states = truth_states(truth)
+    keyed = all("unit" in e for e in truth["events"])
+    unscanned = [d for d in predicted["decisions"] if d["state"] == "UNSCANNED_ITEM"]
     pool = defaultdict(list)
     for d in predicted["decisions"]:
         if d["state"] != "UNSCANNED_ITEM":
-            pool[(d["sku"], d["expected"])].append(d)
-    unscanned = [d for d in predicted["decisions"] if d["state"] == "UNSCANNED_ITEM"]
+            pool[d["unit"] if keyed else (d["sku"], d["expected"])].append(d)
     rows = []
-    for (sku, target), t in truth_states(truth).items():
-        if target == "unknown":
+    for key, t in states.items():
+        if t["target"] == "unknown":
             match = unscanned.pop(0) if unscanned else None
         else:
-            match = pool[(sku, target)].pop(0) if pool[(sku, target)] else None
+            match = pool[key].pop(0) if pool[key] else None
         rows.append(
             {
-                "sku": sku,
-                "target": target,
+                "unit": key if keyed else None,
+                "sku": t["sku"],
+                "target": t["target"],
                 "truth": t["state"],
                 "observable": t["observable"],
                 "predicted": match["state"] if match else "MISSING",
                 "reason": match["reason"] if match else None,
             }
         )
-    extras = [d for v in pool.values() for d in v] + unscanned
-    for d in extras:
+    for d in [d for v in pool.values() for d in v] + unscanned:
         rows.append(
             {
+                "unit": d["unit"],
                 "sku": d["sku"],
                 "target": d["expected"],
                 "truth": "NONE",
@@ -169,3 +222,22 @@ def compare(predicted, truth):
             }
         )
     return rows
+
+
+def correct(row):
+    """A decision is correct if it matches an observable label, or abstains on a hidden one."""
+    if not row["observable"]:
+        return row["predicted"] == "UNCERTAIN"
+    return row["predicted"] == row["truth"]
+
+
+def final_packing_correct(truth, orders):
+    """Did the physical packing end correct? Every order item in its bag, nothing extra in bags."""
+    states = truth_states(truth)
+    inside = defaultdict(Counter)
+    for t in states.values():
+        if t["final"] is not None:
+            inside[t["final"]][t["sku"]] += 1
+    want = {bag: Counter(skus) for bag, skus in orders.items()}
+    # Order items never handled in the labels are missing from their bag.
+    return all(inside[bag] == want[bag] for bag in want)

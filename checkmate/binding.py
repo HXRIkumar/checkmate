@@ -66,6 +66,7 @@ class Unit:
     last_ms: int | None = None
     failed: bool = False
     crossed: bool = False
+    partners: set = field(default_factory=set, repr=False)
     doubt_since: int | None = None
     trail: deque = field(default_factory=deque, repr=False)
 
@@ -137,6 +138,8 @@ class Binder:
             # Include coasting tracks: a fully covered packet is exactly when identities swap.
             if overlap(owned[a].box, owned[b].box) >= 0.3:
                 self.units[a].crossed = self.units[b].crossed = True
+                self.units[a].partners.add(b)
+                self.units[b].partners.add(a)
         seen = {name: t for name, t in owned.items() if t.matched}
         moving = {}
         for name, t in seen.items():
@@ -214,6 +217,11 @@ class Binder:
             return seen
         crops = [signature(frame, seen[n].box) for n in crossed]
         sim = np.array([[similarity(self.units[a].sig, c) for c in crops] for a in crossed])
+        # Only packets that actually overlapped each other may exchange identities.
+        for i, a in enumerate(crossed):
+            for j, b in enumerate(crossed):
+                if i != j and b not in self.units[a].partners:
+                    sim[i, j] = -1.0
         rows, cols = linear_sum_assignment(-sim)
         gain = sim[rows, cols].sum() - np.trace(sim)
         if gain < 0.3 or sim[rows, cols].min() < self.cfg.verify_similarity:
@@ -235,9 +243,20 @@ class Binder:
                 )
         return repaired
 
+    def _missing(self, ms, packages):
+        """Bound units whose packet is not seen now: track deleted, or coasting > 150 ms."""
+        out = []
+        for u in self.units.values():
+            if u.bound_ms is None or u.last is None:
+                continue
+            t = packages.get(u.track) if u.track is not None else None
+            if t is None or (not t.matched and ms - (u.last_ms or ms) > 150):
+                out.append(u)
+        return out
+
     def _rebind(self, ms, frame, packages):
         cfg = self.cfg
-        lost = [u for u in self.units.values() if u.bound_ms is not None and u.track is None]
+        lost = self._missing(ms, packages)
         if not lost:
             return
         fresh = [t for tid, t in packages.items() if tid not in self.owner and t.matched]
@@ -253,14 +272,26 @@ class Binder:
         for (name, tid), score in pairs.items():
             if sum(k[0] == name for k in pairs) == 1 and sum(k[1] == tid for k in pairs) == 1:
                 unit = self.units[name]
+                if unit.track is not None:  # the old track is still coasting: retire it
+                    self.owner.pop(unit.track, None)
                 unit.track = tid
                 self.owner[tid] = name
                 self._note(ms, "rebind", name, tid, similarity=round(score, 3))
 
     def _unscanned(self, ms, packages):
         issues = []
+        missing = self._missing(ms, packages)
         for tid, t in packages.items():
             if tid in self.owner or not t.matched:
+                continue
+            if any(
+                dist(t.center, u.last)
+                <= self.cfg.rebind_radius + 0.0004 * min(2000, ms - u.last_ms)
+                and ms - u.last_ms <= 2000
+                for u in missing
+            ):
+                # Probably a known unit seen again: give re-linking a chance before raising an
+                # unscanned-item check (which is persistent and cannot be withdrawn).
                 continue
             first = self.unbound_seen.setdefault(tid, ms)
             for bag in BAGS:

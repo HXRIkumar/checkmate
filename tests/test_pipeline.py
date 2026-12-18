@@ -146,6 +146,7 @@ class BindingTest(unittest.TestCase):
         )
         b.step(99, frame([(IN_A, red), (ON_PAD, blue)]), [track(1, IN_A), track(2, ON_PAD)])
         b.units["u1"].crossed = b.units["u2"].crossed = True
+        b.units["u1"].partners, b.units["u2"].partners = {"u2"}, {"u1"}  # they overlapped
         # The tracker swapped: track 1 now sits on the blue packet, track 2 on the red one.
         other = (0.3, 0.25, 0.4, 0.35)
         obs, _ = b.step(132, frame([(IN_A, blue), (other, red)]), [track(1, IN_A), track(2, other)])
@@ -229,12 +230,88 @@ class VerdictTest(unittest.TestCase):
         states = truth_states(truth)
         self.assertEqual(states[("P1", "A")]["state"], "WRONG_THEN_CORRECTED")
         self.assertEqual(
-            states[("P2", "A")], {"state": "CONFIRMED_WRONG_PLACEMENT", "observable": False}
+            (states[("P2", "A")]["state"], states[("P2", "A")]["observable"]),
+            ("CONFIRMED_WRONG_PLACEMENT", False),
         )
         self.assertEqual(states[("P1", "extra")]["state"], "WRONG_THEN_CORRECTED")
         self.assertEqual(states[("X", "unknown")]["state"], "UNSCANNED_ITEM")
         rows = compare({"decisions": []}, truth)
         self.assertTrue(all(r["predicted"] == "MISSING" for r in rows))
+
+
+class ReviewFindingsTest(unittest.TestCase):
+    """Regression tests for the independent review of the evaluation and decision rules."""
+
+    def test_hidden_unit_is_correct_only_when_answered_uncertain(self):
+        from checkmate.verdict import correct
+
+        row = {"truth": "CONFIRMED_WRONG_PLACEMENT", "observable": False}
+        self.assertTrue(correct({**row, "predicted": "UNCERTAIN"}))
+        self.assertFalse(correct({**row, "predicted": "CONFIRMED_WRONG_PLACEMENT"}))
+
+    def test_correction_counts_only_if_the_unit_ends_where_it_belongs(self):
+        events = [
+            ev(0, "scan", "u1", "P1", "A"),
+            ev(500, "place", "u1", "P1", "A", "B"),
+            ev(500, "wrong_bag", "u1", "P1", "A", "B"),
+            ev(900, "remove", "u1", "P1", "A", "B"),
+            ev(1500, "place", "u1", "P1", "A", "A"),
+            ev(1500, "corrected", "u1", "P1", "A", "A"),
+            ev(2200, "remove", "u1", "P1", "A", "A"),
+        ]
+        binding = {"units": {"u1": {"bound_ms": 10}}, "log": []}
+        result = verdicts(_report(events, {"u1": None}), binding, {"A": ["P1"], "B": ["P4"]})
+        self.assertEqual(result["decisions"][0]["state"], "CONFIRMED_WRONG_PLACEMENT")
+
+    def test_surplus_is_known_at_scan_time_and_units_pair_by_id(self):
+        orders = {"A": ["P1"], "B": ["P4"]}
+        events = [
+            ev(0, "scan", "u1", "P1", "A"),
+            ev(100, "scan", "u2", "P1", "A"),
+            ev(600, "place", "u1", "P1", "A", "A"),
+        ]
+        binding = {"units": {"u1": {"bound_ms": 1}, "u2": {"bound_ms": 2}}, "log": []}
+        result = verdicts(
+            _report(events, {"u1": "A", "u2": None}, [{"unit": "u2", "reason": "path lost"}]),
+            binding,
+            orders,
+        )
+        self.assertEqual([d["expected"] for d in result["decisions"]], ["A", "extra"])
+        truth = {
+            "events": [
+                {"kind": "place", "unit": "u1", "ms": 600, "sku": "P1", "bag": "A", "target": "A"},
+                {
+                    "kind": "place",
+                    "unit": "u2",
+                    "ms": 900,
+                    "sku": "P1",
+                    "bag": "A",
+                    "target": "extra",
+                    "observable": False,
+                },
+            ]
+        }
+        rows = compare(result, truth)
+        self.assertEqual(
+            [(r["unit"], r["truth"], r["predicted"]) for r in rows],
+            [
+                ("u1", "VERIFIED_CORRECT", "VERIFIED_CORRECT"),
+                ("u2", "CONFIRMED_WRONG_PLACEMENT", "UNCERTAIN"),
+            ],
+        )
+
+    def test_unscanned_alarm_waits_while_a_lost_unit_may_be_relinked(self):
+        b = Binder(ZONES, PAD, CFG)
+        red = (0, 0, 255)
+        b.step(0, frame([(ON_PAD, red)]), [track(1, ON_PAD)], [Scan("u1", "P1", "A")])
+        b.step(33, frame([(IN_A, red)]), [track(1, IN_A)])
+        issues = []
+        for ms in range(66, 1100, 33):  # a new track appears where u1 was last seen
+            coasting = track(1, IN_A, matched=False)  # the old track lingers on prediction
+            _, issues = b.step(ms, frame([(IN_A, red)]), [coasting, track(7, IN_A)])
+        self.assertNotIn("unscanned_item", [r["kind"] for r in b.log])
+        self.assertIn("rebind", [r["kind"] for r in b.log])
+        self.assertFalse([i for i in issues if i.persistent])
 
 
 class StatsTest(unittest.TestCase):

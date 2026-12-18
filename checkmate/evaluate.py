@@ -25,16 +25,20 @@ from scipy.optimize import linear_sum_assignment
 
 from .config import load
 from .metrics import score
-from .verdict import STATES, compare, verdicts
+from .verdict import DECISIVE, STATES, compare, correct, final_packing_correct, verdicts
 
 PRED_STATES = (*STATES, "MISSING")
+# HIDDEN: a labelled unit whose release was not observable (the correct answer is UNCERTAIN).
 TRUTH_STATES = (
     "VERIFIED_CORRECT",
     "CONFIRMED_WRONG_PLACEMENT",
     "WRONG_THEN_CORRECTED",
     "UNSCANNED_ITEM",
+    "NOT_PLACED",
+    "HIDDEN",
     "NONE",
 )
+WRONG_TRUTH = ("CONFIRMED_WRONG_PLACEMENT", "WRONG_THEN_CORRECTED")
 METHODS = ("scan-only", "spatial", "appearance", "learned", "oracle")
 
 
@@ -221,6 +225,27 @@ def association_metrics(run, boxes, iou=0.5):
             best is not None and _iou(best["box"], bind["box"])[0, 0] >= iou and best["uid"] == name
         )
         out["correct" if ok else "wrong"] += 1
+    # Later identity decisions (re-links after a lost track, swap repairs) are checked too.
+    relinks = [r for r in binding["log"] if r["kind"] in ("rebind", "identity_repaired")]
+    if relinks:
+        boxes_at = {}
+        with gzip.open(run / "tracks.jsonl.gz", "rt") as f:
+            wanted = {r["ms"] for r in relinks}
+            for row in map(json.loads, f):
+                if row["ms"] in wanted:
+                    boxes_at[row["ms"]] = {t[0]: t[1:5] for t in row["tracks"]}
+        for r in relinks:
+            box = boxes_at.get(r["ms"], {}).get(r["track"])
+            objects = [o for o in gt.get(r["ms"], []) if o["cls"] == 0]
+            best = (
+                max(objects, key=lambda o: _iou(o["box"], box)[0, 0], default=None) if box else None
+            )
+            ok = (
+                best is not None
+                and _iou(best["box"], box)[0, 0] >= iou
+                and best["uid"] == r["unit"]
+            )
+            out["relink_correct" if ok else "relink_wrong"] += 1
     repairs = sum(r["kind"] == "identity_repaired" for r in binding["log"])
     return {**out, "scans": len(binding["units"]), "identity_repairs": repairs}
 
@@ -247,14 +272,31 @@ def run_method(method, clip, out, cfg):
     folder = out / "runs" / method / clip["name"]
     if method == "scan-only":
         return None, _scan_only(clip)
-    if (folder / "report.json").is_file() and (folder / "verdicts.json").is_file():
-        return folder, json.loads((folder / "verdicts.json").read_text())
+    plan = json.loads((clip["dir"] / "plan.json").read_text())
+    if (folder / "report.json").is_file():
+        # Reuse a finished run only if it was made with the same settings; decisions are always
+        # re-derived from its stored evidence, so verdict-rule fixes apply to cached runs too.
+        report = json.loads((folder / "report.json").read_text())
+        if method in ("learned", "oracle"):
+            expected = cfg.replace(detector={"kind": "oracle" if method == "oracle" else "onnx"})
+            if report.get("config_digest") != expected.digest:
+                raise ValueError(
+                    f"{folder} was produced with config {report.get('config_digest')}, not "
+                    f"{expected.digest}; choose a new --out folder"
+                )
+            binding = json.loads((folder / "binding.json").read_text())
+        else:
+            units = {
+                e["unit"]: {"bound_ms": e["ms"]} for e in report["events"] if e["kind"] == "scan"
+            }
+            binding = {"units": units, "log": []}
+        return folder, verdicts(report, binding, plan["orders"])
     if method in ("spatial", "appearance"):
         report = run.video(
             clip["dir"] / "plan.json", clip["source"], folder, method, cfg.video.max_width
         )
         units = {e["unit"]: {"bound_ms": e["ms"]} for e in report["events"] if e["kind"] == "scan"}
-        result = verdicts(report, {"units": units, "log": []})
+        result = verdicts(report, {"units": units, "log": []}, plan["orders"])
         (folder / "verdicts.json").write_text(json.dumps(result, indent=2))
         return folder, result
     kind = "oracle" if method == "oracle" else "onnx"
@@ -285,20 +327,47 @@ def evaluate(
             continue
         pooled = defaultdict(Counter)
         confusion = Counter()
+        rows_all = []
         delays, fps, frames, seconds = [], [], 0, 0.0
         stage = defaultdict(list)
         for clip in items:
             truth = json.loads((clip["dir"] / "truth.json").read_text())
             folder, decided = run_method(method, clip, out, cfg)
             rows = compare(decided, truth)
+            rows_all += rows
             for r in rows:
-                confusion[(r["truth"], r["predicted"])] += 1
-                ok = r["truth"] == r["predicted"] or (
-                    not r["observable"] and r["predicted"] == "UNCERTAIN"
-                )
-                if not ok:
+                label = r["truth"] if r["observable"] else "HIDDEN"
+                confusion[(label, r["predicted"])] += 1
+                if not correct(r):
                     failures.append({"method": method, "clip": clip["name"], **r})
-            record = {"method": method, "clip": clip["name"], "split": clip["split"]}
+            plan = json.loads((clip["dir"] / "plan.json").read_text())
+            packed_ok = final_packing_correct(truth, plan["orders"])
+            if folder is None:  # scan-only releases whenever the scanned totals match the orders
+                from .ledger import Scan, scan_only
+
+                released = scan_only(
+                    plan["orders"],
+                    [Scan(**{k: s[k] for k in ("unit", "sku", "target")}) for s in plan["scans"]],
+                )["matches"]
+            else:
+                released = (
+                    json.loads((folder / "report.json").read_text())["final"]["status"]
+                    == "verified"
+                )
+            pooled["seal"]["correct_clips"] += packed_ok
+            pooled["seal"]["released_correct"] += packed_ok and released
+            pooled["seal"]["wrong_clips"] += not packed_ok
+            pooled["seal"]["blocked_wrong"] += (not packed_ok) and not released
+            record = {
+                "method": method,
+                "clip": clip["name"],
+                "split": clip["split"],
+                "session": plan["session"],
+                "packed_correctly": packed_ok,
+                "released_for_sealing": released,
+                "units_correct": sum(correct(r) for r in rows if r["truth"] != "NONE"),
+                "units": sum(r["truth"] != "NONE" for r in rows),
+            }
             if folder is not None:
                 s = score(folder, clip["dir"] / "truth.json")
                 report = json.loads((folder / "report.json").read_text())
@@ -336,7 +405,12 @@ def evaluate(
                     for k, v in am.items():
                         pooled["assoc"][k] += v
             per_clip.append(record)
-        summary[method] = _summarize(method, confusion, pooled, delays, stage, frames, seconds)
+        summary[method] = _summarize(
+            method, confusion, rows_all, pooled, delays, stage, frames, seconds
+        )
+        summary[method]["per_session"] = _per_session(
+            [r for r in per_clip if r["method"] == method]
+        )
     result = {
         "provenance": provenance,
         "dataset": str(dataset),
@@ -356,19 +430,27 @@ def evaluate(
     return result
 
 
-def _summarize(method, confusion, pooled, delays, stage, frames, seconds):
-    truth_rows = [t for t in TRUTH_STATES if any(confusion[(t, p)] for p in PRED_STATES)]
-    observable = {t: sum(confusion[(t, p)] for p in PRED_STATES) for t in truth_rows}
-    decided_ok = sum(confusion[(t, t)] for t in truth_rows if t != "NONE")
-    total = sum(v for t, v in observable.items() if t != "NONE")
-    wrong_truth = ("CONFIRMED_WRONG_PLACEMENT", "WRONG_THEN_CORRECTED")
-    wrong_decisions = sum(
-        confusion[(t, p)]
-        for t in TRUTH_STATES
-        for p in ("VERIFIED_CORRECT", "CONFIRMED_WRONG_PLACEMENT", "WRONG_THEN_CORRECTED")
-        if p != t
-    )
-    abstain = sum(confusion[(t, "UNCERTAIN")] for t in TRUTH_STATES)
+def _per_session(records):
+    sessions = defaultdict(Counter)
+    for r in records:
+        s = sessions[r["session"]]
+        s["clips"] += 1
+        s["units"] += r["units"]
+        s["units_correct"] += r["units_correct"]
+        s["released_correct"] += r["packed_correctly"] and r["released_for_sealing"]
+        s["correct_clips"] += r["packed_correctly"]
+        s["blocked_wrong"] += (not r["packed_correctly"]) and not r["released_for_sealing"]
+        s["wrong_clips"] += not r["packed_correctly"]
+    return {k: dict(v) for k, v in sorted(sessions.items())}
+
+
+def _summarize(method, confusion, rows, pooled, delays, stage, frames, seconds):
+    labelled = [r for r in rows if r["truth"] != "NONE"]
+    seen = [r for r in labelled if r["observable"]]
+    hidden = [r for r in labelled if not r["observable"]]
+    wrong_rows = [r for r in seen if r["truth"] in WRONG_TRUTH]
+    fixed_rows = [r for r in seen if r["truth"] == "WRONG_THEN_CORRECTED"]
+    seal = pooled["seal"]
     w = pooled["wrong"]
     alerts = w["detected"] + w["unmatched_alerts"]
     out = {
@@ -378,17 +460,27 @@ def _summarize(method, confusion, pooled, delays, stage, frames, seconds):
             for p in PRED_STATES
             if confusion[(t, p)]
         },
-        "decision_accuracy": wilson(decided_ok, total),
-        "decided_wrongly": wilson(wrong_decisions, sum(observable.values())),
-        "abstention": wilson(abstain, sum(observable.values())),
+        # Hidden units count as correct only when answered UNCERTAIN.
+        "decision_accuracy": wilson(sum(correct(r) for r in labelled), len(labelled)),
+        # Any decisive state that disagrees with the label, including spurious decisions.
+        "decided_wrongly": wilson(
+            sum(r["predicted"] in DECISIVE and not correct(r) for r in rows), len(rows)
+        ),
+        "abstention": wilson(sum(r["predicted"] == "UNCERTAIN" for r in seen), len(seen)),
+        "hidden_answered_uncertain": wilson(
+            sum(r["predicted"] == "UNCERTAIN" for r in hidden), len(hidden)
+        ),
+        "spurious_decisions": sum(
+            r["truth"] == "NONE" and r["predicted"] in DECISIVE for r in rows
+        ),
         "correction_recognition": wilson(
-            confusion[("WRONG_THEN_CORRECTED", "WRONG_THEN_CORRECTED")],
-            observable.get("WRONG_THEN_CORRECTED", 0),
+            sum(r["predicted"] == "WRONG_THEN_CORRECTED" for r in fixed_rows), len(fixed_rows)
         ),
         "wrong_unit_flagged": wilson(
-            sum(confusion[(t, p)] for t in wrong_truth for p in wrong_truth),
-            sum(observable.get(t, 0) for t in wrong_truth),
+            sum(r["predicted"] in WRONG_TRUTH for r in wrong_rows), len(wrong_rows)
         ),
+        "released_when_correct": wilson(seal["released_correct"], seal["correct_clips"]),
+        "blocked_when_wrong": wilson(seal["blocked_wrong"], seal["wrong_clips"]),
     }
     if method == "scan-only":
         return out
@@ -443,6 +535,7 @@ def _summarize(method, confusion, pooled, delays, stage, frames, seconds):
             "correct": wilson(a["correct"], a["scans"]),
             "wrong": a["wrong"],
             "not_associated": a["not_associated"],
+            "relinks_correct": wilson(a["relink_correct"], a["relink_correct"] + a["relink_wrong"]),
             "identity_repairs": a["identity_repairs"],
         }
     return out
@@ -510,16 +603,29 @@ def report_markdown(result, failures):
         f"config `{result['config_digest']}`. Brackets are Wilson 95% intervals; clips within a "
         "session are correlated, so intervals are optimistic.",
         "",
+        "## Seal decision per clip",
+        "",
+        "| Method | Correctly packed clips released | Wrongly packed clips blocked |",
+        "| --- | --- | --- |",
+    ]
+    for m, s in result["methods"].items():
+        lines.append(
+            f"| {m} | {_fmt(s['released_when_correct'])} | {_fmt(s['blocked_when_wrong'])} |"
+        )
+    lines += [
+        "",
         "## Decisions per unit",
         "",
-        "| Method | Decision accuracy | Decided wrongly | Abstained | Wrong unit flagged | Correction recognised |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "Hidden units (release labelled unobservable) are correct only when answered UNCERTAIN.",
+        "",
+        "| Method | Units decided correctly | Decided wrongly | Abstained (observable units) | Hidden → UNCERTAIN | Wrong unit flagged | Correction recognised |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for m, s in result["methods"].items():
         lines.append(
             f"| {m} | {_fmt(s['decision_accuracy'])} | {_fmt(s['decided_wrongly'])} | "
-            f"{_fmt(s['abstention'])} | {_fmt(s['wrong_unit_flagged'])} | "
-            f"{_fmt(s['correction_recognition'])} |"
+            f"{_fmt(s['abstention'])} | {_fmt(s['hidden_answered_uncertain'])} | "
+            f"{_fmt(s['wrong_unit_flagged'])} | {_fmt(s['correction_recognition'])} |"
         )
     lines += [
         "",
@@ -555,6 +661,14 @@ def report_markdown(result, failures):
                 f"{_fmt(d['hand']['precision'])} | {_fmt(d['hand']['recall'])} | {t['MOTA']:.3f} | "
                 f"{t['IDF1']:.3f} | {t['id_switches']} | {_fmt(s['scan_association']['correct'])} |"
             )
+        lines += [
+            "",
+            "Later identity decisions (re-links, swap repairs) checked against ground truth: "
+            + ", ".join(
+                f"{m} {_fmt(s['scan_association']['relinks_correct'])}"
+                for m, s in perception.items()
+            ),
+        ]
     timed = {m: s for m, s in result["methods"].items() if "throughput" in s}
     if timed:
         lines += [
@@ -575,8 +689,9 @@ def report_markdown(result, failures):
         "",
         "## Failures",
         "",
-        f"{len(failures)} unit decisions differ from the labelled outcome "
-        "(an unobservable event answered UNCERTAIN counts as correct). See `failures.json`.",
+        f"{len(failures)} unit decisions are not correct (a hidden unit is correct only when "
+        "answered UNCERTAIN; decisions with no labelled unit count as failures). See "
+        "`failures.json`; per-session results are in `summary.json`.",
         "",
     ]
     by = Counter((f["method"], f["truth"], f["predicted"]) for f in failures)
