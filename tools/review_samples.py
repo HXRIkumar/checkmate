@@ -110,6 +110,7 @@ def main():
         for tag, model in (
             ("v1", ROOT / "models/checkmate-yolo11n.onnx"),
             ("v2", ROOT / "models/checkmate-yolo11n-v2.onnx"),
+            ("v3", ROOT / "models/checkmate-yolo11n-v3.onnx"),
         ):
             if not model.is_file():
                 continue

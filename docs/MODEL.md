@@ -64,6 +64,43 @@ recall 16/18 vs 16/18, precision 16/16 vs 16/16, IDF1 0.972 vs 0.985. **Recommen
 (`configs/mac-coreml-v2.toml`) for the first real recordings; v1 stays the code default so earlier
 results remain reproducible. The decisive next step is fine-tuning on labelled real frames.
 
+## Detector v3 — real hands from HaGRID (18 Dec, measured)
+
+v2 was nearly blind to real hands. Looking at its training stills explained part of it: Grocery
+package photos are often hand-held, so v2's real "package" textures contained real hands
+labelled as packages. v3 therefore drops the real package textures and adds **3,001 real hand
+crops from 1,697 people** (HaGRID 30k/384p sample, CC BY-SA 4.0), pasted with a soft matte at any
+rotation, while keeping the real fruit/vegetable distractors. 220 other people (400 photos, 502
+hand boxes) are held out as a **real-hand benchmark** (`training/hand_probe.py`). Same recipe,
+25 epochs on a free T4 (19 min). The EgoHands archive (first choice) is no longer online.
+
+| Measured on real photos | v1 | v2 | **v3** |
+| --- | ---: | ---: | ---: |
+| Real hands, held-out people — recall (conf 0.5, IoU 0.5) | 69/502 | 6/502 | **35/502** |
+| Real hands — precision | 69/1,175 | 6/65 | **35/270** |
+| Real hands — recall at conf 0.1, IoU 0.3 | — | — | 141/502 |
+| Fruit photos with a "package" box | 91% | 41% | **8.8%** |
+| Vegetable photos with a "package" box | 96% | 42% | **7.0%** |
+| Packaged-goods photos with a "package" box | 99% | 94% | 59% |
+| Fruit photos with a "hand" box | 94% | 3% | 34% |
+
+Packing task (frozen v1.3 system, fresh locked split sim-v5, seeds 600/601):
+
+| Detector | Wrong clips blocked | Correct clips released | Units correct | Decided wrongly | Corrections |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v1 | 8/8 | 9/12 | 111/116 | 2/116 | 8/10 |
+| v2 | 8/8 | 8/12 | 111/116 | 2/116 | 8/10 |
+| v3 | 8/8 | 8/12 | 110/116 | 4/118 | 7/10 |
+
+**What this shows.** Every detector is safe on the simulated packing task (all wrong clips
+blocked) and they differ only within noise there; the differences are on real images, where each
+version trades one weakness for another. The held-out hands are not small (median 92 px at the
+network input, inside the training range), so the remaining gap is context: the benchmark shows
+frontal gesture photos, training showed hands over a table. Cut-paste of real crops cannot
+replace labelled frames from the actual camera. **Next step:** label ~200 frames from the first
+real recordings and fine-tune from `checkmate-yolo11n-v3.pt` (hand-aware, specific) — compare
+with v2 on the same labelled clips before choosing.
+
 ## Exports (files are git-ignored; verify by hash)
 
 | File | Format | SHA-256 (first 16) | Notes |
@@ -75,7 +112,10 @@ results remain reproducible. The decisive next step is fine-tuning on labelled r
 | `models/checkmate-yolo11n.pt` | Ultralytics checkpoint | `2be6561521c059bf` | For further fine-tuning |
 | `models/checkmate-yolo11n-v2.onnx` | detector v2, ONNX dynamic | `572495a191b726cc` | cut-paste real crops |
 | `models/checkmate-yolo11n-v2-static.onnx` | detector v2, static 1×3×384×640 | `d450b76bf23c8616` | CoreML EP profile `configs/mac-coreml-v2.toml` |
-| `models/checkmate-yolo11n-v2.pt` | detector v2 checkpoint | `a4ce893b3434d712` | starting point for real-frame fine-tuning |
+| `models/checkmate-yolo11n-v2.pt` | detector v2 checkpoint | `a4ce893b3434d712` | cut-paste real packages + distractors |
+| `models/checkmate-yolo11n-v3.onnx` | detector v3, ONNX dynamic | `0990c4cbaabd9c36` | real hands + distractors |
+| `models/checkmate-yolo11n-v3-static.onnx` | detector v3, static | `bd05793250a5b588` | `configs/mac-coreml-v3.toml` |
+| `models/checkmate-yolo11n-v3.pt` | detector v3 checkpoint | `c323c74163fb696d` | suggested start for real-frame fine-tuning |
 
 The Core ML export on Linux failed (`coremltools` 9.0 vs NumPy ≥ 2.3 scalar cast); the Mac
 conversion uses a narrow, documented shim for that cast.

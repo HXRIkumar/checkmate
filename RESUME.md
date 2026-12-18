@@ -27,7 +27,8 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 - Check access: `../.venv/bin/colab usage` and `../.venv/bin/colab sessions` (from `CHECKMATE/`).
   If login expired: run `Connect Colab.command` in the parent folder.
 - Sessions used on 18 Dec: `cm` (v1 training), `v2`, `v2b` (lost: free tier culled an
-  idle-looking kernel), `v2c` (v2 training, finished, outputs downloaded, stopped), `probe`.
+  idle-looking kernel), `v2c` (v2 training), `cm-v3` (HaGRID processing + v3 training via
+  `training/colab_run.sh`), `probe`. All finished, outputs downloaded, sessions stopped.
   No session is running. `colab usage` may still report one assignment briefly after a stop.
 - Train/monitor/fetch/stop with one script: `zsh training/colab_run.sh start|status|fetch|stop <tag>`
   (`start <tag> --assets` uses the real-photo cut-paste pack `private/assets/grocery-train.npz`,
@@ -43,7 +44,9 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n.mlpackage` / `.torchscript` / `.pt` | — | Core ML FP16, TorchScript, Ultralytics checkpoint |
 | `checkmate-yolo11n-v2.onnx` | `572495a191b726cc` | detector v2: cut-paste real textures + hard negatives (25 epochs on T4) |
 | `checkmate-yolo11n-v2-static.onnx` | `d450b76bf23c8616` | v2 for the CoreML EP — **recommended for real trials** (`configs/mac-coreml-v2.toml`) |
-| `checkmate-yolo11n-v2.pt` | `a4ce893b3434d712` | v2 checkpoint, start here for real-frame fine-tuning |
+| `checkmate-yolo11n-v2.pt` | `a4ce893b3434d712` | v2 checkpoint |
+| `checkmate-yolo11n-v3.onnx` / `-v3-static.onnx` | `0990c4cbaabd9c36` / `bd05793250a5b588` | detector v3: real HaGRID hands + real distractors (`configs/mac-coreml-v3.toml`) |
+| `checkmate-yolo11n-v3.pt` | `c323c74163fb696d` | v3 checkpoint — suggested start for real-frame fine-tuning |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
 
@@ -52,8 +55,14 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `sim-v1` (fixed layout) | dev 100, test 200/201 | test used once by v1.0; now development data |
 | `sim-v2` (session layouts) | dev 110, test 300/301 | test used once by v1.1; now development data |
 | `sim-v3` | test 400/401 | used once by v1.2 |
-| `sim-v4` | test 500/501 | used once by v1.3 — **do not tune on it** |
-| next fresh split | e.g. seeds 600/601 | for the next system version |
+| `sim-v4` | test 500/501 | v1.3 locked result; also v1-vs-v2 detector comparison |
+| `sim-v5` | test 600/601 | v1/v2/v3 detector comparison (system v1.3) |
+| next fresh split | e.g. seeds 700/701 | for the next system or model version |
+
+Real-photo assets (`private/assets/`): `grocery-train.npz` (Grocery Store Dataset train crops),
+`hagrid-hands-train.npz` (3,001 hand crops, training people), `hagrid-eval-heldout.npz` (400
+photos / 502 hands, held-out people), `v3-train.npz` (hands + distractors). Rebuild with
+`training/make_assets.py` and `training/make_hand_assets.py` (the latter on Colab: 1 GB zip).
 
 Commands: `.venv/bin/python -m checkmate synth --out data/sim-v5 --dev-seeds --test-seeds 600 601`
 
@@ -82,8 +91,8 @@ Summarize any of them: `.venv/bin/python tools/summarize_results.py eval-v4split
 ## Open items
 
 1. Real footage: record (docs/CAPTURE.md), label (`tools/annotator.html`), evaluate.
-2. Detector domain gap: v2 halves false "package" firing on real fruit/vegetable photos and
-   nearly removes false hands, but misses real hands; fine-tune `checkmate-yolo11n-v2.pt` on
-   ~200 labelled real frames (`training/colab_run.sh`).
+2. Detector domain gap: v3 is specific on real produce photos but finds few real hands
+   (35/502 held-out); fine-tune `checkmate-yolo11n-v3.pt` on ~200 labelled frames from the real
+   camera and compare with v2 on the same clips (`training/hand_probe.py`, `domain_probe.py`).
 3. Full stacking (a packet completely covered by a later one) still holds the seal.
 4. Physical-camera run of `checkmate live`.

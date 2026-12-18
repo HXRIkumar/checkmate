@@ -52,6 +52,14 @@ clips. Zero real packing recordings exist yet.
   locked sim-v4 split it matches v1 (10/12 released vs 9/12, 8/8 blocked, 2 wrong decisions each).
   Recommended for real trials via `configs/mac-coreml-v2.toml`. Colab session stopped.
 - **RESUME.md** names every session, file, tag, model hash and command needed to continue.
+- **Detector v3 (afternoon, at Hari's request: public hand data on Colab).** EgoHands is offline;
+  used the HaGRID 30k sample (CC BY-SA 4.0), split by person: 3,001 hand crops from 1,697 people
+  for training, 400 photos / 502 hands from 220 other people as a real-hand benchmark. Found that
+  v2's real package textures contained real hands (label noise). v3 = real hands + distractors,
+  procedural packages. Real hands: recall 35/502 (v1 69, v2 6), precision 13% (v1 6%, v2 9%);
+  produce photos with a false "package" 7-9% (v1 ~93%, v2 ~41%); real packages detected 59%
+  (v2 94%). Fresh sim-v5 packing split: v1/v2/v3 all block 8/8, release 9/8/8 of 12.
+  Conclusion: synthetic + cut-paste has reached its ceiling; next is fine-tuning on real frames.
 
 ## Next
 1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.

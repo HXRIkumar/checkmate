@@ -144,11 +144,11 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 
 ## Limitations (read before trusting a number)
 
-- **Simulated evidence only.** The detector was trained on synthetic scenes. A probe on real
-  product photos measured the domain gap: v1 fires "package" on 91–96% of fruit and vegetable
-  photos; v2 (real-photo cut-paste textures and hard negatives) cuts that to 41% and false hands
-  from ~93% to ~3%, with unchanged packing results on the locked split — but it still misses real
-  hands. It must be fine-tuned on real frames before any real-world claim ([MODEL.md](docs/MODEL.md)).
+- **Simulated evidence only.** Three detector versions were measured on real photos
+  ([MODEL.md](docs/MODEL.md)): cut-paste of real crops cut false "package" boxes on fruit and
+  vegetables from ~93% (v1) to ~8% (v3), but real-hand recall on 502 hands from held-out people
+  is at best 35/502 at a strict threshold. All versions block every wrongly packed simulated clip;
+  none is ready for real footage without fine-tuning on labelled frames from the real camera.
 - **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
   inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
   See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
