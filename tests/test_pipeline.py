@@ -364,6 +364,33 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(wilson(0, 30)["ci95"][0], 0.0)
 
 
+class RealPhotoAugmentationTest(unittest.TestCase):
+    """Mixing real photos labelled for one class must add labelled examples of the other."""
+
+    def test_pasted_packets_avoid_hands_and_pasted_hands_hide_covered_packets(self):
+        import cv2
+
+        from checkmate.synth import paste_hands, paste_packages
+
+        rng = np.random.default_rng(0)
+        photo = np.full((300, 400, 3), 128, np.uint8)
+        hand = (0.0, 0.0, 0.5, 1.0)
+        _, packets = paste_packages(photo, rng, avoid=[hand], count=(3, 3))
+        self.assertTrue(packets)
+        for cls, cx, _, w, _ in packets:
+            self.assertEqual(cls, PACKAGE)
+            self.assertGreaterEqual(cx - w / 2, 0.5 - 1e-6)  # clear of the hand box
+        crop = cv2.imencode(".jpg", np.full((120, 120, 3), 200, np.uint8))[1]
+        tiny, huge = (0.9, 0.9, 0.92, 0.92), (0.0, 0.0, 1.0, 1.0)
+        out, labels = paste_hands(photo, rng, [crop], [tiny, huge], count=(1, 1))
+        self.assertEqual(out.shape, photo.shape)
+        self.assertEqual(sum(c == HAND for c, *_ in labels), 1)
+        # The whole-image packet stays mostly visible; every label is a normalized box.
+        self.assertIn((PACKAGE, 0.5, 0.5, 1.0, 1.0), labels)
+        for _, cx, cy, w, h in labels:
+            self.assertTrue(0 <= cx <= 1 and 0 <= cy <= 1 and 0 < w <= 1 and 0 < h <= 1)
+
+
 MODEL = Path(__file__).resolve().parent.parent / "models" / "checkmate-yolo11n.onnx"
 
 

@@ -802,6 +802,44 @@ def paste_packages(image, rng, avoid=(), count=(1, 4)):
     return image, labels
 
 
+def paste_hands(image, rng, crops, boxes, count=(1, 2), min_visible=0.4):
+    """Paste real hand crops onto a real photo whose packets are labelled (`boxes`, normalized).
+
+    The mirror of `paste_packages`: real packet photos carry no hands, so without this a
+    detector learns "real-looking image => no hand". Hands may cover packets, as they do while
+    packing; a packet left less than `min_visible` visible loses its label. Returns the image and
+    YOLO labels for both classes (class, cx cy w h normalized).
+    """
+    image = image.copy()
+    h, w = image.shape[:2]
+    ids = np.zeros((h, w), np.uint8)
+    labels = []
+    for _ in range(int(rng.integers(count[0], count[1] + 1))):
+        tex = _photo(rng, crops, 0, 0, keep_size=True)
+        photo = {
+            "tex": tex,
+            "x": rng.uniform(0.1 * w, 0.9 * w),
+            "y": rng.uniform(0.1 * h, 0.9 * h),
+            "a": float(rng.uniform(0, 360)),
+            "scale": rng.uniform(0.12, 0.25) * w / max(tex.shape[:2]),
+        }
+        box = _hand_photo(image, ids, photo)
+        if box:
+            x0, y0, x1, y1 = box
+            labels.append(
+                (HAND, (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h)
+            )
+    covered = ids == HAND_ID
+    for x, y, r, b in boxes:
+        sl = (
+            slice(int(y * h), max(int(y * h) + 1, int(b * h))),
+            slice(int(x * w), max(int(x * w) + 1, int(r * w))),
+        )
+        if 1 - covered[sl].mean() >= min_visible:
+            labels.append((PACKAGE, (x + r) / 2, (y + b) / 2, r - x, b - y))
+    return image, labels
+
+
 def random_zones(rng):
     gap = rng.uniform(0.04, 0.12)
     top = rng.uniform(0.03, 0.12)
