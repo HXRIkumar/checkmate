@@ -125,15 +125,23 @@ class Unit:
 
 
 class Ledger:
-    def __init__(self, orders, zones, bridge_ms=0):
+    def __init__(self, orders, zones, bridge_ms=0, ambiguous_overlap=0.30):
         """bridge_ms > 0 keeps a unit's path linked across observation gaps up to that length.
 
         The default 0 keeps the original rule (any missing sample breaks the link). Evidence
         never accumulates during a gap: dwell, removal and blocking timers restart.
+
+        ambiguous_overlap: two observations overlapping at least this fraction of the smaller
+        box are treated as indistinguishable. 0.30 is the original rule for a tracker that merges
+        touching packets; a source with separate per-packet detections and identity checks may
+        raise it. Both values are stored in the run report and replayed by audit.
         """
         if not 0 <= bridge_ms <= MAX_GAP_MS:
             raise ValueError("bridge_ms must be within 0..MAX_GAP_MS")
+        if not 0.30 <= ambiguous_overlap <= 0.95:
+            raise ValueError("ambiguous_overlap must be within 0.30..0.95")
         self.bridge_ms = bridge_ms
+        self.ambiguous_overlap = ambiguous_overlap
         if set(orders) != set(BAGS) or set(zones) != set(BAGS):
             raise ValueError("two orders and two regions, keyed A and B, are required")
         for bag in BAGS:
@@ -264,7 +272,7 @@ class Ledger:
         by_id = {obs.unit: obs for obs in observations}
         ambiguous = set()
         for a, b in combinations(observations, 2):
-            if a.unit == b.unit or overlap(a.box, b.box) >= 0.30:
+            if a.unit == b.unit or overlap(a.box, b.box) >= self.ambiguous_overlap:
                 ambiguous.update((a.unit, b.unit))
         pending = {}
         missing = [

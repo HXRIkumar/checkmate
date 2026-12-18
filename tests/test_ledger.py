@@ -139,6 +139,19 @@ class Packing(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ledger(ORDERS, ZONES, bridge_ms=500)
 
+    def test_overlap_limit_is_original_by_default_and_raisable_for_per_packet_detections(self):
+        near_b = (B[0] + 0.035, B[1])  # boxes overlap ~56% of the smaller box
+        for limit, ambiguous in ((0.30, True), (0.80, False)):
+            ledger = Ledger(ORDERS, ZONES, ambiguous_overlap=limit)
+            ledger.step(0, pair((0.4, 0.8), (0.6, 0.8)), SCANS)
+            for ms in range(100, 701, 100):
+                state = ledger.step(ms, pair(near_b, B))
+            reasons = {r["reason"] for r in state["reviews"]}
+            self.assertEqual("multiple or overlapping items" in reasons, ambiguous, limit)
+        self.assertEqual(Ledger(ORDERS, ZONES).ambiguous_overlap, 0.30)
+        with self.assertRaises(ValueError):
+            Ledger(ORDERS, ZONES, ambiguous_overlap=0.99)
+
     def test_no_scan_or_unknown_sku_never_uses_next_expected_sku(self):
         for scans in ([], [Scan("object", "?", "A")]):
             ledger = Ledger(ORDERS, ZONES)

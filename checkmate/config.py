@@ -52,6 +52,7 @@ class BindingConfig:
 @dataclass(frozen=True)
 class LedgerConfig:
     bridge_ms: int = 220
+    ambiguous_overlap: float = 0.80
 
 
 @dataclass(frozen=True)

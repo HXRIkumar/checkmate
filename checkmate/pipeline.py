@@ -126,6 +126,7 @@ def analyse(plan_path, source, out, cfg=None, boxes=None):
         "max_width": cfg.video.max_width,
         "batch": cfg.detector.batch,
         "bridge_ms": cfg.ledger.bridge_ms,
+        "ambiguous_overlap": cfg.ledger.ambiguous_overlap,
         "config": cfg.to_dict(),
         "config_digest": cfg.digest,
         "perception": detector.describe(),

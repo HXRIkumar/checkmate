@@ -35,6 +35,8 @@ doubt_grace_ms = 200     # withhold (not weaken) an unconfirmed identity this lo
 
 [ledger]
 bridge_ms = 220          # keep a path linked across detector dropouts up to this gap (0 = original)
+ambiguous_overlap = 0.80 # overlap (of the smaller box) above which two packets are indistinguishable
+                         # (0.30 = original rule for a tracker that merges touching packets)
 
 [alerts]
 sinks = ["console", "jsonl"]
