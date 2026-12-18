@@ -32,6 +32,8 @@ def main():
     ap.add_argument("--eval", type=Path, required=True)
     ap.add_argument("--max-crops", type=int, default=3000)
     ap.add_argument("--eval-images", type=int, default=400)
+    ap.add_argument("--yolo-dir", type=Path, help="also export training people's photos for YOLO")
+    ap.add_argument("--yolo-images", type=int, default=3000)
     args = ap.parse_args()
     rng = np.random.default_rng(0)
     z = zipfile.ZipFile(args.archive)
@@ -73,6 +75,25 @@ def main():
             _, jpg = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 90])
             crops.append(jpg.ravel())
     assert not users["train"] & users["eval"], "a person appears in both splits"
+    exported = 0
+    if args.yolo_dir:
+        # Whole real photos of training people, every annotated hand labelled class 1 (hand).
+        (args.yolo_dir / "images").mkdir(parents=True, exist_ok=True)
+        (args.yolo_dir / "labels").mkdir(parents=True, exist_ok=True)
+        for n in images:
+            a = ann[Path(n).stem]
+            if held_out(a["user_id"]):
+                continue
+            if exported >= args.yolo_images:
+                break
+            (args.yolo_dir / "images" / f"real_{exported:05d}.jpg").write_bytes(z.read(n))
+            (args.yolo_dir / "labels" / f"real_{exported:05d}.txt").write_text(
+                "".join(
+                    f"1 {x + w / 2:.6f} {y + h / 2:.6f} {w:.6f} {h:.6f}\n"
+                    for x, y, w, h in a["bboxes"]
+                )
+            )
+            exported += 1
     hands = np.empty(len(crops), dtype=object)
     hands[:] = crops
     np.savez_compressed(args.crops, hands=hands)
@@ -91,6 +112,7 @@ def main():
                 "eval_images": len(evals),
                 "eval_people": len(users["eval"]),
                 "eval_boxes": sum(len(e["boxes"]) for e in evals),
+                "yolo_images": exported,
             }
         )
     )

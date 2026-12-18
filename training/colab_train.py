@@ -160,6 +160,9 @@ def main():
     ap.add_argument("--assets", help="npz from training/make_assets.py (cut-paste real crops)")
     ap.add_argument("--tag", default="", help="suffix for data/run/output folders, e.g. v2")
     ap.add_argument("--no-bench", action="store_true")
+    ap.add_argument(
+        "--extra-train", help="folder with images/ and labels/ of real photos to mix in"
+    )
     args = ap.parse_args()
     global OUT, DATA
     suffix = f"-{args.tag}" if args.tag else ""
@@ -170,6 +173,16 @@ def main():
     if not args.skip_data:
         info["dataset"] = generate(args.train, args.val, os.cpu_count() or 2, args.assets)
         print("dataset", info["dataset"], flush=True)
+    if args.extra_train:
+        import shutil
+
+        extra = Path(args.extra_train)
+        names = sorted((extra / "images").glob("*.jpg"))
+        for image in names:
+            shutil.copy(image, DATA / "images" / "train" / image.name)
+            shutil.copy(extra / "labels" / (image.stem + ".txt"), DATA / "labels" / "train")
+        info["extra_train"] = {"source": str(extra), "images": len(names)}
+        print("extra real training images", len(names), flush=True)
     import torch
     import ultralytics
     from ultralytics import YOLO
