@@ -178,7 +178,7 @@ it has scored seven detectors, so it ranks them but is no longer a fresh claim).
 | Real overhead products (RPC) AP50 · recall at 0.5 | 0.992 · 2,816/2,898 | 0.992 · 2,825/2,898 | **0.996 · 2,860/2,898** |
 | RPC images with every product found | 338/400 | 346/400 | **371/400** |
 | Real hands (held-out people) AP50 · recall at 0.5 | 0.962 · 448/502 | 0.959 · 448/502 | **0.992 · 494/502** |
-| Simulated packing: blocked · released · units | 8/8 · 9/12 · 111/116 | 8/8 · 10/12 · 112/116 | – |
+| Simulated packing: blocked · released · units | 8/8 · 9/12 · 111/116 | 8/8 · 10/12 · 112/116 | 8/8 · 6/12 · 109/116 (epoch-3 export) |
 | Mac M4, p50 per frame | 2.91 ms (Core ML) | 2.72 ms (Core ML) | 72 ms (CPU); 143 ms via Core ML EP |
 
 RF-DETR Nano is the most accurate on both real benchmarks after seven epochs (numbers are the
@@ -188,7 +188,12 @@ never seen (448 → 494 of 502, precision 98.8%). It is ~25× slower on the Mac 
 input; the ONNX Runtime Core ML provider falls back to the CPU for parts of it), so it fits
 offline analysis of recordings and GPU machines, not the 30 fps live loop. Decision: YOLO in
 the live loop; RF-DETR for offline analysis and as the starting point if real footage shows
-the small model's limits. RF-DETR's class columns were checked on labelled images at export
+the small model's limits. In the end-to-end packing simulation RF-DETR is *worse* (6/12 correct orders released, 6/118
+units decided wrongly vs 2-3) although its frame-level boxes are as good (package P/R ~100%,
+MOTA 0.989): the tracker and binder thresholds (track high/low score, faint-box rule) were tuned
+on YOLO's score distribution, and a DETR's calibrated scores differ. Better per-frame detection
+does not transfer to decisions without re-tuning on development clips; that re-tuning is the
+next step if RF-DETR is used. RF-DETR's class columns were checked on labelled images at export
 (`training/rfdetr_export.py`), not assumed.
 
 YOLO26n ties YOLO11n within noise on every accuracy row and on latency (the Mac was under

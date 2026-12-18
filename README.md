@@ -135,7 +135,10 @@ training (502 hands, HaGRID). Same AP50 code for every model (`training/teacher_
 
 "found" = recall at confidence 0.5, IoU 0.5 (precision 98–99% for v6, YOLO26n and RF-DETR).
 Caveats: the RPC scenes are new, but the 200 products and the counter also appear in training;
-RPC is licensed non-commercial (CC BY-NC-SA 4.0), so models trained with it are too. Full
+RPC is licensed non-commercial (CC BY-NC-SA 4.0), so models trained with it are too.
+RF-DETR's better boxes did **not** give better packing decisions in simulation (6/12 correct
+orders released vs 9-10 for YOLO): the tracker and binder were tuned on YOLO's scores, so
+swapping the detector needs re-tuning — measured, not assumed. Full
 history, including the two partial-label shortcuts that v4 → v6 fixed: [docs/MODEL.md](docs/MODEL.md).
 
 **From new footage to a fine-tuned model without drawing boxes from scratch:**
