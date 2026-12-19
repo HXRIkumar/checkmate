@@ -115,7 +115,9 @@ class Binder:
         """The track's signature, computed at most 400 ms ago and within JUMP of where it is now:
         a track that jumps onto another packet is looked at again at once."""
         cached = self.cache.get(t.track_id)
-        if cached is None or ms - cached[0] >= self.refresh_ms or dist(t.center, cached[2]) > JUMP:
+        # A jump is measured against the packet: half of a small dropper is a lot of movement.
+        jump = min(JUMP, 0.5 * min(t.box[2] - t.box[0], t.box[3] - t.box[1]))
+        if cached is None or ms - cached[0] >= self.refresh_ms or dist(t.center, cached[2]) > jump:
             cached = (ms, self.signature(frame, t.box), t.center)
             self.cache[t.track_id] = cached
         return cached[1]
@@ -430,6 +432,25 @@ class Binder:
                 self.owner[tid] = name
                 self._note(ms, "rebind", name, tid, similarity=round(score, 3))
 
+    def _unaccounted(self, ms, frame, t, packages):
+        """Is a scanned unit of the product `t` shows not confidently on its own track now?
+
+        Then `t` is probably that unit, and re-linking or the mismatch check decides before any
+        unscanned alarm. Nothing unsafe is released meanwhile: a missing unit holds the order.
+        """
+        sig = self._sig(ms, frame, t)
+        if sig is None or float(np.max(sig)) < 0.8:
+            return False
+        for u in self.units.values():
+            if u.bound_ms is None or self.similarity(u.sig, sig) < self.cfg.rebind_similarity:
+                continue
+            own = packages.get(u.track) if u.track is not None else None
+            if own is None or not own.matched:
+                return True
+            if self.similarity(u.sig, self._sig(ms, frame, own)) < self.cfg.verify_similarity:
+                return True
+        return False
+
     def _unscanned(self, ms, frame, packages):
         issues = []
         missing = self._missing(ms, packages)
@@ -447,6 +468,8 @@ class Binder:
                 continue
             if any(self._released_near(ms, u, t) for u in missing):
                 continue  # just released by the hand carrying a known unit: hand-off decides
+            if self.recognise and self._unaccounted(ms, frame, t, packages):
+                continue
             first = self.unbound_seen.setdefault(tid, ms)
             for bag in BAGS:
                 zone = self.zones[bag]

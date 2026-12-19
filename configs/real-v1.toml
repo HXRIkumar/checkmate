@@ -2,9 +2,9 @@
 # Chosen on session-1 practice clips only, then run once on the session-2 test clips.
 
 [detector]
-# v6 (synthetic + public photos) fine-tuned on 783 real session-1 frames; round r4 uses one
-# box per product (the sticky-note pack was labelled in parts). See docs/REAL_RESULTS.md.
-model = "models/checkmate-yolo11n-r4-static.onnx"
+# v6 (synthetic + public photos) fine-tuned on 783 real session-1 frames; round r5 has one box
+# per product (split pack labels rebuilt) and the missed products restored. See docs/REAL_RESULTS.md.
+model = "models/checkmate-yolo11n-r5-static.onnx"
 providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
 batch = 1
 

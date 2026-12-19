@@ -151,6 +151,30 @@ class BindingTest(unittest.TestCase):
         self.assertEqual(binder.units["u1"].track, 2)
         self.assertEqual(binder.log[kinds.index("identity_mismatch")]["looks_like"], "P6")
 
+    def test_unscanned_alarm_waits_until_every_scanned_copy_is_accounted_for(self):
+        # Two products told apart by position: P4 in the left half, P6 in the right half.
+        def product(_frame, box):
+            return np.array([1.0, 0.0]) if box[0] < 0.5 else np.array([0.0, 1.0])
+
+        pair = (product, lambda a, b: float(a @ b))
+        left, beside = (0.1, 0.25, 0.2, 0.35), (0.3, 0.25, 0.4, 0.35)
+        # u1 is scanned, then hidden for good; a P4 settles in A: it is probably u1, no alarm.
+        binder = Binder(ZONES, PAD, CFG, pair, True, ["P4", "P6"])
+        binder.step(0, frame(), [track(1, ON_PAD)], [Scan("u1", "P4", "A")])
+        binder.units["u1"].last = None  # nowhere near: only recognition can claim the packet
+        for ms in range(33, 1500, 33):
+            binder.step(ms, frame(), [track(2, left)])
+        self.assertNotIn("unscanned_item", [r["kind"] for r in binder.log])
+        # u1 lies in A for all to see; a second P4 settles beside it: that one was never scanned.
+        binder = Binder(ZONES, PAD, CFG, pair, True, ["P4", "P6"])
+        binder.step(0, frame(), [track(1, ON_PAD)], [Scan("u1", "P4", "A")])
+        for ms in range(33, 600, 33):
+            binder.step(ms, frame(), [track(1, left)])
+        for ms in range(600, 2200, 33):
+            binder.step(ms, frame(), [track(1, left), track(2, beside)])
+        alarms = [r for r in binder.log if r["kind"] == "unscanned_item"]
+        self.assertEqual([(a["track"], a["looks_like"]) for a in alarms], [(2, "P4")])
+
     def test_carried_packet_hides_the_resting_one_it_passes_over(self):
         red, blue = (0, 0, 255), (255, 0, 0)
         self.binder.step(0, frame([(ON_PAD, red)]), [track(1, ON_PAD)], [Scan("u1", "P1", "A")])
