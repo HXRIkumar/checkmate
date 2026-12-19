@@ -15,7 +15,7 @@ absorb = 0.25
 # photo per product. A packet recognised as its scanned product may be re-linked after the hand
 # hid it; a track that shows another product for 400 ms is let go.
 appearance = "catalog"
-appearance_model = "models/dinov2-small-168.onnx"  # 168 px input: as accurate, about 3x faster
+appearance_model = "models/dinov2-small-lean.onnx"  # same numbers as real-v1, less work per crop
 catalog = "private/sku/refs"
 rebind_similarity = 0.80
 verify_similarity = 0.50
