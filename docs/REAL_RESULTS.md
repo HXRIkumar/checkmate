@@ -7,7 +7,36 @@ labels committed first, and run once with the frozen system (`tools/run_locked_t
 
 ## 1. Locked test: session 2, run once
 
-TBD-TEST
+6 clips recorded after the phone was re-mounted: clean x2, swap-and-fix (two products in the wrong
+box, both fixed), a product left in the wrong box, an extra unscanned product, an empty table. 31
+items, 3 of them put in the wrong box. Frozen system: commit `fe07ab0`, tag `real-frozen-v1`,
+`configs/real-v1.toml`. Same clips, labels and scorer for every column; brackets are Wilson 95%.
+
+| | Scan counts only ¹ | Simulator-tuned v1.3 (before) | **Frozen real-v1** |
+| --- | ---: | ---: | ---: |
+| Items decided correctly | 27/31 | 1/31 | **28/31** [75-97%] |
+| Items decided wrongly | 3 | 34 ² | 2 |
+| Products put in the wrong box, caught | 0/3 | 0/3 | **3/3** |
+| Corrections recognised and verified | 0/2 | 0/2 | **2/2** |
+| Wrongly packed clips blocked | 1/3 | 3/3 ³ | **3/3** |
+| Correctly packed clips released | 3/3 | 0/3 | **2/3** |
+| Clean orders with a wrong-box or extra alarm | - | 0/5 | **0/5** |
+| Interaction F1 | - | 0.00 | **0.94** |
+| Alarm after the mistake, median / p95 | - | - | **433 / 523 ms** |
+
+¹ counts scans only; it cannot see where any product went. ² mostly false "unscanned item"
+decisions. ³ blocked every clip, right or wrong.
+
+Every alarm named the right product: P1 left in B, P7 ("unscanned, looks like P7"), and both swap
+fixes were verified within 0.6 s of the labelled release.
+
+The four errors, as they are:
+- `s2-clean-2`: the sticky-note pack was detected in two parts again, the loose part raised a
+  false "unscanned item" alarm, and a correct order was held back.
+- `s2-wrong-left`: the milk biscuit and the peanut bar were not seen clearly at the end
+  ("uncertain"), and the biscuit raised a false unscanned alarm. The clip was rightly blocked
+  anyway: P1 was left in B and that was caught.
+- `s2-extra`: the sticky notes were uncertain at the end; the clip was rightly blocked anyway.
 
 ## 2. What changed the decisions: practice clips (session 1)
 
@@ -24,7 +53,7 @@ extra item, an item never scanned, a product carried hidden into the wrong box, 
 | + recognition re-links a broken path ¹ | 48/55 | 14 | 4/7 | 3/3 | 3/3 | 0/13 |
 | + lets go of a track showing another product | 53/55 | 7 | 4/6 | 4/4 | 3/3 | 0/13 |
 | R4 detector + immediate re-link of a recognised packet | 53/55 | **0** | 5/6 | 4/4 | 3/3 | 0/13 |
-| **R5 detector (frozen: `configs/real-v1.toml`)** | TBD-R5 | TBD-R5 | TBD-R5 | TBD-R5 | TBD-R5 | TBD-R5 |
+| **R5 detector + alarm only when every scanned copy is accounted for (frozen: `configs/real-v1.toml`)** | **54/55** | 1 | 5/6 | 4/4 | 3/3 | 0/13 |
 
 ¹ scored before the evaluator counted an item that was never scanned as an expected
 "unscanned item" (it concerns only the missed-scan clip, which then counted as packed
@@ -55,7 +84,19 @@ Validation: 237 frames of three practice clips never trained on (`s1-clean-2`, `
 catalogue completion, visual spot checks), not person-reviewed. Same scorer for every row
 (`training/real_ap.py`: AP at IoU 0.5; found / false at the runtime threshold 0.5).
 
-TBD-R5-TABLE
+| Detector | Real training frames | Product AP50 | Found / false | Hand AP50 | Found / false | GPU time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| v6 (YOLO11n) | none | 0.659 | 676 / 53 | 0.608 | 95 / 11 | - |
+| YOLO26n | none | 0.759 | 850 / 26 | 0.590 | 78 / 6 | - |
+| RF-DETR Nano | none | 0.881 | 1,268 / 229 | 0.875 | 218 / 32 | - |
+| R1: v6 fine-tuned | 783 | 0.987 | 1,413 / 50 | 0.962 | 258 / 16 | T4, 9.7 min |
+| R2: + 2,000 composites | 783 + 2,000 | 0.984 | 1,395 / 56 | 0.972 | 259 / 16 | T4, 34.6 min |
+| R4: split pack labels rebuilt | 783 | 0.982 | 1,403 / 45 | 0.969 | 257 / 17 | M4 GPU, 42 min |
+| **R5: + missing labels restored** | 783 | **0.988** | **1,423** / 48 | 0.965 | 257 / 24 | M4 GPU, 42 min |
+
+Of 1,463 products and 277 hands, on the final validation labels. AP50 hardly separates R1 to R5
+(a box over half the sticky-note pack still counts as a hit); the practice-clip decisions above
+do. R3 (a targeted re-label) was lost when the free Colab machine was recycled.
 
 Label repairs that mattered, all found by looking at the system's mistakes:
 - the sticky-note pack was labelled in two parts (card and notes), so the detector learned to
@@ -75,11 +116,16 @@ Leave-one-clip-out over the practice clips, 53 scans, crop found 53/53:
 | DINOv2-small | **53/53** | **53/53** |
 | HSV colour histogram | 43/53 | 52/53 |
 
-On the locked test: TBD-SKU
+On the locked test (session 2, run once): the product on the pad was found in 30/30 scans and
+named correctly in **30/30** from one photo per product (27/30 for the colour histogram).
 
 ## 5. Speed
 
-TBD-SPEED
+Measured alone on the M4 MacBook, practice clip `s1-clean-1` (1,230 frames), with the Mac's own
+background sync running: **22.6 frames per second** end to end, not yet real time for a 30 fps
+camera. Per frame on average: video decoding 10.9 ms, detector 4.6 ms (Core ML), tracking 0.4 ms,
+binding with product recognition 27 ms (p95 87 ms). Recognition (27 ms per crop, refreshed at
+most every 400 ms per packet) is the part to speed up first.
 
 ## Limits of these numbers
 

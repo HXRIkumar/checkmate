@@ -28,6 +28,23 @@ evaluate once on session 2, report every training round. Details: `docs/REAL_FOO
   (`checkmate evaluate private/holdout --split holdout`), run `sku_probe.py --test`; (4) demo
   video on a session-2 clip, README. Dev runs `real-dev-r1-dino-b-v14b` / `r1-hsv-cc15` were
   still running locally at the pause.
+- **06:40-10:15** Practice clips 0/55 -> 54/55 items, each failure traced and fixed (catalogue
+  identity, recognition re-links broken paths, tracks that jump to another product are let go,
+  unscanned alarms only for unaccounted items); sticky-note labels repaired, R5 trained on the
+  Mac GPU (Colab had no T4 all morning; R3 was lost when its VM was recycled).
+- **10:15 LOCKED TEST, run once** (tag `real-frozen-v1`, `docs/REAL_RESULTS.md`): **28/31 items
+  correct** (simulator-tuned system 1/31), wrong placements **3/3** caught (0/3), both corrections
+  verified, 3/3 wrong clips blocked, 2/3 correct clips released, 0/5 clean orders with a wrong-box
+  alarm, median alarm 433 ms; product on the pad named 30/30 from one photo each.
+- README rewritten around the real results; demo GIF from the audited test run of `s2-swap`.
+
+### Questions for Hari (night 2)
+- The README's GIF shows your hands and table. OK to keep it in the (private) repo?
+- Can you spot-check a few test labels in `tools/annotator.html`? They are AI-made
+  (`label_source: provisional`); your check would let the docs say "human-verified".
+- Next step worth doing: speed up product recognition (22.6 -> 30+ fps) and fix the sticky-note
+  pack still splitting (the one correct order held back on the test).
+
 - Written, waiting for data: `training/audit_labels.py` (drops trays/pad read as "box", adopts
   confident student boxes, split by clip), `training/real_composites.py` (new arrangements of
   real cutouts, hands kept on top, visibility-aware labels), `training/train_real.py`

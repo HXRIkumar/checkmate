@@ -1,4 +1,4 @@
-# RESUME — how to pick CHECKMATE up again (state at 18 Dec 2026, ~12:00 IST)
+# RESUME — how to pick CHECKMATE up again (updated 19 Dec 2026, 10:30 IST)
 
 If a session, a chat or a Colab VM is lost, everything needed to continue is named here.
 Nothing below depends on temporary folders; private data and models stay git-ignored.
@@ -76,6 +76,9 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo11n-v5.onnx` / `-v5-static.onnx` / `.pt` | `9ec2f972123daa19` / `da452023126be367` / `aa5a51861d2511ed` | v5: v4 + pasted labelled packets (no non-commercial data); `configs/mac-coreml-v5.toml` |
 | `checkmate-yolo11n-v6.onnx` / `-v6-static.onnx` / `.pt` | `1ff6994203744fb3` / `6bc9d900a6dbcb5c` / `1d3569598e0ec241` | **v6 (recommended, non-commercial: RPC licence)**: v5 + RPC overhead images with pasted hands; `configs/mac-coreml-v6.toml`; start fine-tuning from `.pt` |
 | `checkmate-yolo26n.onnx` / `-static.onnx` / `.pt` | `7d7ca3a77d9aacce` / `069bbef1d504d177` / `16cff88db3a0f971` | YOLO26n on exactly the v6 data (architecture study; ties v6); `configs/mac-coreml-yolo26n.toml` |
+| `checkmate-yolo11n-r5.onnx` / `-static` / `.pt` | `55a29884cb8f5ff4` / `7afc752901348e56` / `e63613c36ff9abdd` | **R5, the frozen real-v1 detector** (v6 + 783 real frames, repaired labels); `configs/real-v1.toml` |
+| `checkmate-yolo11n-r1/r2/r4*` | r1 `63df7cfa5f0d100e`, r2 `5d7f60441e189019`, r4 `56b36599aa571df7` (onnx) | earlier real rounds (docs/REAL_RESULTS.md) |
+| `dinov2-small.onnx` | - | product recognition, exported by `training/export_dinov2.py` from `private/research/dinov2-small` |
 | `checkmate-rfdetr-nano.onnx` (+ `.classes.json`) | `55dbd15f2bf6a4ad` | RF-DETR Nano, v6 data, best EMA after 7 epochs: most accurate on real data, 72 ms/frame on the Mac CPU; `configs/mac-cpu-rfdetr.toml` (points at the epoch-3 file `checkmate-rfdetr-nano-ep3.onnx`, `ca0526e664f47adf`, used for the simulated packing run) |
 
 ## Data (`data/`, git-ignored; regenerate with `python -m checkmate synth`)
