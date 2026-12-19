@@ -83,6 +83,14 @@ Session 1 (development) was labelled by three agents in parallel with the same p
 judgement call (e.g. a release under a cupped hand in `s1-hidden`, hand-held shuffles inside a
 box) and the deviations from the recording script.
 
+**Label-code correction (19 Dec, 07:45, before any run on session 2).** Found on practice clips:
+the label writer coded P7, a product in no order that was never scanned, as `extra`. By this
+project's convention (docs/EVALUATE.md) `extra` is a *scanned* surplus unit and an unscanned
+unexpected product is `unknown`, whose expected decision is "unscanned item". The same fix made
+the evaluator expect that alarm for any product put in a bag without a scan. On session 2 it
+changed exactly one word (P7's target in `s2-extra/truth.json`); no event, time, product or box
+moved. New SHA-256 of that file: `98a84c300f856965047efa3596c2bdf503da0da285988100620b3eedcbe8073f`.
+
 What session 2 contains: 30 scans and 35 box events (33 places, 2 removes). Three placements
 are into the wrong box (P2 into B and P5 into A, both fixed later in the same clip; P1 left in
 B), one is an unscanned extra item (P7 into B), and two clips are fully clean. The empty clip

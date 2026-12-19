@@ -120,12 +120,14 @@ def analyse(plan_path, source, out, cfg=None, boxes=None):
     cv2.setRNGSeed(SEED)
     detector = make_detector(cfg, boxes)
     tracker = ByteTracker(**asdict(cfg.tracker))
+    appearance, names = cfg.appearance()
     binder = Binder(
         plan["zones"],
         plan["pad"],
         cfg.binding,
-        cfg.appearance(),
-        recognise=cfg.binding.appearance == "catalog",
+        appearance,
+        recognise=names is not None,
+        names=names,
     )
     settings = {
         "input_kind": "simulated video" if plan["split"] == "fixture" else "recorded video",

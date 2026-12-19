@@ -37,8 +37,11 @@ def main():
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--tag", required=True)
+    ap.add_argument("--root", type=Path, default=Path("/content"), help="work folder")
+    ap.add_argument("--device", default=None, help="e.g. mps on a Mac (default: the GPU)")
     args = ap.parse_args()
-    out = Path(f"/content/out-{args.tag}")
+    root = args.root.resolve()
+    out = root / f"out-{args.tag}"
     out.mkdir(parents=True, exist_ok=True)
     data = {
         "path": "/",
@@ -60,7 +63,7 @@ def main():
     from ultralytics import YOLO
 
     info.update(torch=torch.__version__, ultralytics=ultralytics.__version__)
-    info["gpu"] = torch.cuda.get_device_name(0)
+    info["gpu"] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else args.device
     started = time.time()
     YOLO(args.model).train(
         data=str(yaml_path),
@@ -70,7 +73,8 @@ def main():
         cache="disk",
         workers=2,
         seed=0,
-        project="/content/runs",
+        device=args.device,
+        project=str(root / "runs"),
         name=args.tag,
         exist_ok=True,
         patience=15,
@@ -83,13 +87,14 @@ def main():
         verbose=False,
     )
     info["train_seconds"] = round(time.time() - started, 1)
-    best = f"/content/runs/{args.tag}/weights/best.pt"
+    best = str(root / "runs" / args.tag / "weights" / "best.pt")
     val = YOLO(best).val(
         data=str(yaml_path),
         imgsz=args.imgsz,
         batch=32,
         plots=True,
-        project="/content/runs",
+        device=args.device,
+        project=str(root / "runs"),
         name=f"val-{args.tag}",
         exist_ok=True,
     )
@@ -129,8 +134,8 @@ def main():
     info["exports"] = exports
     (out / "train_info.json").write_text(json.dumps(info, indent=2))
     subprocess.run(
-        f"cp -r /content/runs/{args.tag}/weights /content/runs/{args.tag}/results.csv "
-        f"/content/runs/val-{args.tag} {out}/ 2>/dev/null; true",
+        f"cp -r '{root}/runs/{args.tag}/weights' '{root}/runs/{args.tag}/results.csv' "
+        f"'{root}/runs/val-{args.tag}' '{out}/' 2>/dev/null; true",
         shell=True,
         check=False,
     )

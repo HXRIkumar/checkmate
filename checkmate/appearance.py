@@ -19,10 +19,15 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 class Embedder:
     """(BGR frame, normalized box) -> unit-length CLS embedding; similarity is the dot product."""
 
-    def __init__(self, model, providers=("CPUExecutionProvider",), pad=0.06):
+    def __init__(self, model, providers=("CPUExecutionProvider",), pad=0.06, threads=4):
         import onnxruntime as ort
 
-        self.session = ort.InferenceSession(str(model), providers=list(providers))
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        # Between crops the threads sleep instead of spinning: the detector, the decoder and
+        # other programs share these cores.
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        self.session = ort.InferenceSession(str(model), options, providers=list(providers))
         self.pad = pad
 
     def __call__(self, frame, box):

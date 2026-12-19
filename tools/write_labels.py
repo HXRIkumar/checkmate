@@ -19,8 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from checkmate.run import read_plan
 
 
-def target(sku, orders):
-    return next((bag for bag, skus in orders.items() if sku in skus), "extra")
+def target(sku, orders, scanned):
+    """The order a SKU belongs to; otherwise docs/EVALUATE.md's codes: a scanned surplus unit is
+    "extra", an unexpected product that was never scanned is "unknown" (an unscanned item)."""
+    code = "extra" if sku in scanned else "unknown"
+    return next((bag for bag, skus in orders.items() if sku in skus), code)
 
 
 def main():
@@ -36,8 +39,14 @@ def main():
         plan_path = folder / "plan.json"
         plan = json.loads(plan_path.read_text())
         plan["zones"], plan["pad"] = regions["zones"], regions["pad"]
+        scanned = {sku for _, sku in item["scans"]}
         plan["scans"] = [
-            {"ms": ms, "unit": f"u{i + 1}", "sku": sku, "target": target(sku, plan["orders"])}
+            {
+                "ms": ms,
+                "unit": f"u{i + 1}",
+                "sku": sku,
+                "target": target(sku, plan["orders"], scanned),
+            }
             for i, (ms, sku) in enumerate(sorted(item["scans"]))
         ]
         plan_path.write_text(json.dumps(plan, indent=2) + "\n")
@@ -53,7 +62,7 @@ def main():
                     "ms": ms,
                     "sku": sku,
                     "bag": bag,
-                    "target": target(sku, plan["orders"]),
+                    "target": target(sku, plan["orders"], scanned),
                 }
                 for kind, ms, sku, bag in sorted(item["events"], key=lambda e: e[1])
             ],

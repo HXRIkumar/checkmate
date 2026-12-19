@@ -86,16 +86,18 @@ class Config:
         return path if path.is_absolute() else ROOT / path
 
     def appearance(self):
-        """The binder's (signature, similarity) pair, or None for the default histogram."""
+        """((signature, similarity) or None for the default histogram, catalogue names or None)."""
         if self.binding.appearance == "hsv":
-            return None
+            return None, None
         from .appearance import Catalog, Embedder, cosine
 
-        embedder = Embedder(self.model_path(self.binding.appearance_model), self.detector.providers)
+        # CPU on purpose: DINOv2-small takes 27 ms per crop there on an M4, against 145 ms
+        # through the Core ML provider (48 ms with a fixed input shape).
+        embedder = Embedder(self.model_path(self.binding.appearance_model))
         if self.binding.appearance == "catalog":
             catalog = Catalog(embedder, self.model_path(self.binding.catalog))
-            return catalog.signature, catalog.similarity
-        return embedder, cosine
+            return (catalog.signature, catalog.similarity), catalog.names
+        return (embedder, cosine), None
 
     def replace(self, **sections):
         """Return a copy with some fields changed, e.g. replace(detector={"batch": 8})."""

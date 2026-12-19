@@ -24,6 +24,8 @@ from .ledger import BAGS, DWELL_MS, STILL_RADIUS, Issue, Observation, overlap
 from .schema import HAND, PACKAGE
 
 GRACE_MS = 300
+MISMATCH_MS = 400  # a track must show another product this long before its unit lets go of it
+JUMP = 0.05  # a learned signature is recomputed once its track moved this far (normalized)
 HANDOFF_MS = 1500  # how long a released packet may still be handed off from its carrier's trail
 
 
@@ -77,13 +79,15 @@ class Unit:
     crossed: bool = False
     partners: set = field(default_factory=set, repr=False)
     doubt_since: int | None = None
+    mismatch_since: int | None = None  # its track has looked like another product since
+    confirmed: tuple | None = None  # last centre at which it was recognised as itself
     carrier: int | None = None
     trail: deque = field(default_factory=deque, repr=False)
     carried: deque = field(default_factory=deque, repr=False)  # (ms, hand box) while hidden
 
 
 class Binder:
-    def __init__(self, zones, pad, cfg, appearance=None, recognise=False):
+    def __init__(self, zones, pad, cfg, appearance=None, recognise=False, names=None):
         self.zones, self.pad, self.cfg = {k: tuple(v) for k, v in zones.items()}, tuple(pad), cfg
         # (signature, similarity): the colour histogram by default, or a learned embedding
         # (checkmate.appearance) whose thresholds are set in the same config section.
@@ -94,6 +98,7 @@ class Binder:
         # With catalogue identity, a packet confidently recognised as its unit's product is
         # marked so; the ledger may then re-link it after a gap (see Observation.identified).
         self.recognise = recognise
+        self.names = names  # catalogue product names, to say what an unscanned item looks like
         self.cache = {}
         self.first_seen = {}
         self.units = {}
@@ -107,9 +112,11 @@ class Binder:
         self.log.append({"ms": ms, "kind": kind, "unit": unit, "track": track, **extra})
 
     def _sig(self, ms, frame, t):
+        """The track's signature, computed at most 400 ms ago and within JUMP of where it is now:
+        a track that jumps onto another packet is looked at again at once."""
         cached = self.cache.get(t.track_id)
-        if cached is None or ms - cached[0] >= self.refresh_ms:
-            cached = (ms, self.signature(frame, t.box))
+        if cached is None or ms - cached[0] >= self.refresh_ms or dist(t.center, cached[2]) > JUMP:
+            cached = (ms, self.signature(frame, t.box), t.center)
             self.cache[t.track_id] = cached
         return cached[1]
 
@@ -226,6 +233,8 @@ class Binder:
                     continue
             else:
                 unit.doubt_since = None
+            if self.recognise and not touching and self._shows_another(ms, frame, unit, t):
+                continue
             if t.score < cfg.min_score:
                 # A faint box (e.g. a packet under fingers) is weak evidence of position, not
                 # evidence of a different identity: report "not visible", which the ledger may
@@ -237,6 +246,8 @@ class Binder:
                 and not doubtful
                 and self.similarity(unit.sig, self._sig(ms, frame, t)) >= cfg.rebind_similarity
             )
+            if identified:
+                unit.confirmed = self.cache[t.track_id][2]  # where it was actually recognised
             observations.append(
                 Observation(name, box, clear, 0.4 if doubtful else 1.0, identified=identified)
             )
@@ -262,8 +273,37 @@ class Binder:
             unit.carried.append((ms, hand))
             while unit.carried and ms - unit.carried[0][0] > HANDOFF_MS:
                 unit.carried.popleft()
-        issues += self._unscanned(ms, packages)
+        issues += self._unscanned(ms, frame, packages)
         return observations, issues
+
+    def _shows_another(self, ms, frame, unit, t):
+        """Catalogue check that a unit's track still shows its product.
+
+        When a packet lands beside a resting one, the tracker can move the resting packet's track
+        onto the newcomer without ever losing it; nothing else notices. If the track has shown a
+        different catalogue product, confidently, for MISMATCH_MS, the unit lets go of it and is
+        looked for where it was last recognised; the track is free for the packet it really shows.
+        """
+        sig = self._sig(ms, frame, t)
+        other = sig is not None and float(np.max(sig)) >= 0.8
+        if not other or self.similarity(unit.sig, sig) >= 0.2:
+            unit.mismatch_since = None
+            return False
+        if unit.mismatch_since is None:
+            unit.mismatch_since = ms
+        if ms - unit.mismatch_since < MISMATCH_MS:
+            return False
+        self._note(ms, "identity_mismatch", unit.unit, t.track_id, looks_like=self._looks(sig))
+        self.owner.pop(t.track_id, None)
+        unit.track, unit.mismatch_since, unit.carrier = None, None, None
+        unit.last = unit.confirmed or unit.last
+        unit.last_ms = ms
+        return True
+
+    def _looks(self, sig):
+        if self.names is None or sig is None or float(np.max(sig)) < 0.8:
+            return None
+        return self.names[int(np.argmax(sig))]
 
     def _repair(self, ms, frame, seen):
         """Undo tracker identity swaps among packets that overlapped, using appearance.
@@ -381,7 +421,7 @@ class Binder:
                 self.owner[tid] = name
                 self._note(ms, "rebind", name, tid, similarity=round(score, 3))
 
-    def _unscanned(self, ms, packages):
+    def _unscanned(self, ms, frame, packages):
         issues = []
         missing = self._missing(ms, packages)
         for tid, t in packages.items():
@@ -414,7 +454,9 @@ class Binder:
                     issues.append(Issue(f"scene-{bag}", f"possible unscanned item in {bag}", True))
                     if tid not in self.reported:
                         self.reported.add(tid)
-                        self._note(ms, "unscanned_item", track=tid, bag=bag)
+                        looks = self._looks(self._sig(ms, frame, t)) if self.recognise else None
+                        extra = {"looks_like": looks} if looks else {}
+                        self._note(ms, "unscanned_item", track=tid, bag=bag, **extra)
                 elif ms - first >= GRACE_MS:
                     issues.append(Issue(f"scene-{bag}", f"unexplained movement at {bag}"))
         return issues
