@@ -18,6 +18,7 @@ def decode(path, max_width):
         if not movie.streams.video:
             raise ValueError("no video stream")
         stream = movie.streams.video[0]
+        stream.thread_type = "AUTO"  # decode frames in parallel: same pixels, same order
         origin, previous = None, -1
         for frame in movie.decode(stream):
             if frame.pts is None:
