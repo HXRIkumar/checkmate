@@ -1,0 +1,18 @@
+# The frozen system for real footage (docs/REAL_FOOTAGE.md, docs/REAL_RESULTS.md).
+# Chosen on session-1 practice clips only, then run once on the session-2 test clips.
+
+[detector]
+# v6 (synthetic + public photos) fine-tuned on 783 real session-1 frames; round r4 uses one
+# box per product (the sticky-note pack was labelled in parts). See docs/REAL_RESULTS.md.
+model = "models/checkmate-yolo11n-r4-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1
+
+[binding]
+# Identity = which catalogue product a packet looks like: DINOv2-small against one reference
+# photo per product. A packet recognised as its scanned product may be re-linked after the hand
+# hid it; a track that shows another product for 400 ms is let go.
+appearance = "catalog"
+catalog = "private/sku/refs"
+rebind_similarity = 0.80
+verify_similarity = 0.50

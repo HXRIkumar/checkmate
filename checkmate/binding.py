@@ -356,11 +356,15 @@ class Binder:
                 out.append(u)
         return out
 
+    def _new_since(self, unit, t):
+        """Did track `t` first appear after `unit` was last seen (300 ms tolerance)?"""
+        return self.first_seen.get(t.track_id, 0) >= (unit.last_ms or 0) - 300
+
     def _released_near(self, ms, unit, t):
         """Did packet track `t` appear where the hand carrying the hidden `unit` just was?"""
         if not unit.carried or ms - unit.carried[-1][0] > HANDOFF_MS:
             return False
-        if self.first_seen.get(t.track_id, ms) < (unit.last_ms or 0) - 300:
+        if not self._new_since(unit, t):
             return False  # a packet already there before the unit vanished is another packet
         return min(gap(t.box, hand) for _, hand in unit.carried) <= self.cfg.rebind_radius
 
@@ -406,8 +410,13 @@ class Binder:
         pairs = {}
         for u in lost:
             for t in fresh:
+                # With catalogue identity a packet that has just appeared and is recognised as
+                # the missing product is that product wherever it appears: the hand can carry it
+                # across the table in under a second. Otherwise the search radius grows with the
+                # time since the unit was last seen.
+                appeared = self.recognise and self._new_since(u, t)
                 reach = cfg.rebind_radius + 0.0004 * min(2000, ms - (u.last_ms or ms))
-                if dist(t.center, u.last) > reach:
+                if not appeared and dist(t.center, u.last) > reach:
                     continue
                 score = self.similarity(u.sig, self._sig(ms, frame, t))
                 if score >= cfg.rebind_similarity:

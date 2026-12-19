@@ -52,7 +52,7 @@ def main():
     yaml_path = out / "data.yaml"
     yaml_path.write_text(json.dumps(data, indent=2))  # JSON is valid YAML
     info = {
-        "args": vars(args),
+        "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "train_sets": {p: count(p) for p in args.train},
         "val_set": count(args.val),
         "python": platform.python_version(),
