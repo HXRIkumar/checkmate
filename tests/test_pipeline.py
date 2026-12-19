@@ -272,12 +272,19 @@ class AbsorbTest(unittest.TestCase):
         )
         self.assertEqual([s for s, _ in out], [0.5, 0.61, 0.95])
 
-    def test_whole_box_absorbs_card_and_notes_and_takes_the_best_score(self):
+    def test_whole_box_absorbs_card_and_notes_which_count_as_a_second_vote(self):
         out = packages(
             self.on._decode(head([self.WHOLE, self.NOTES, self.CARD, self.OTHER]), ABSORB_META)
         )
-        self.assertEqual([s for s, _ in out], [0.61, 0.95])
+        self.assertEqual([s for s, _ in out], [0.78, 0.95])
         self.assertEqual(out[0][1], (75, 9, 216, 330))  # the whole pack's box, in 960x540 pixels
+
+    def test_a_pack_seen_weakly_whole_and_in_part_can_start_a_track(self):
+        # s1-extra at 9.0 s: the resting pack was found as whole 0.38 and card 0.44
+        whole, card = (403, 246, 506, 373, 0.38, 0.0), (422, 246, 506, 304, 0.44, 0.0)
+        out = packages(self.on._decode(head([whole, card]), ABSORB_META))
+        self.assertEqual(len(out), 1)
+        self.assertGreaterEqual(out[0][0], config.load().tracker.new_track)
 
     def test_two_products_side_by_side_are_left_alone(self):
         a, b = (100, 100, 160, 200, 0.9, 0.0), (158, 100, 220, 200, 0.9, 0.0)

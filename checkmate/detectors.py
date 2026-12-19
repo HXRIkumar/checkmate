@@ -118,8 +118,9 @@ class OnnxDetector:
 
     def _absorb(self, rects, best, cls, keep):
         """One product, one box: a package box lying mostly inside another package box is that
-        product seen again in part (the sticky-note pack as card and notes). The outer box takes
-        the highest score and the inner boxes go; then the usual NMS. `keep` comes from a
+        product seen again in part (the sticky-note pack as card and notes). The inner boxes go
+        and the outer one gains the best inner score as a second vote, 1 - (1 - p)(1 - q): whole
+        0.38 and card 0.44 are one packet at 0.65, enough to start a track. Then the usual NMS. `keep` comes from a
         permissive NMS (ABSORB_PRE_NMS), because the usual one deletes the whole-product
         candidate when one of its parts scores higher (IoU of whole and notes is about 0.65).
         """
@@ -145,9 +146,9 @@ class OnnxDetector:
                     # a near-duplicate of the outer box is not a part: plain NMS settles it
                     parts += inter < 0.75 * (aw * ah + bw * bh - inter)
             if parts:
-                for b in inner:
-                    best[a] = max(best[a], best[b])
-                    gone.add(b)
+                top = max(best[b] for b in inner)
+                best[a] = 1 - (1 - best[a]) * (1 - top)
+                gone.update(inner)
         keep = [int(i) for i in keep if int(i) not in gone]
         idx = cv2.dnn.NMSBoxesBatched(
             [rects[i].tolist() for i in keep],
