@@ -46,7 +46,9 @@ def make_detector(cfg, boxes=None):
 
     if d.kind == "detr":
         return DetrDetector(cfg.model_path(), d.providers, d.conf, threads=d.threads)
-    return OnnxDetector(cfg.model_path(), d.providers, d.input, d.conf, d.nms_iou, d.threads)
+    return OnnxDetector(
+        cfg.model_path(), d.providers, d.input, d.conf, d.nms_iou, d.threads, d.absorb
+    )
 
 
 def _frames(source, detector, tracker, binder, cfg, settings, out):

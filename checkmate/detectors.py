@@ -12,6 +12,9 @@ import numpy as np
 
 from .schema import PACKAGE, Detection
 
+ABSORB_PRE_NMS = 0.8  # NMS before absorbing: lets the whole-product candidate survive its parts
+ABSORB_INSIDE = 0.9  # share of the inner box that must lie inside the outer one
+
 
 def letterbox(frame, size):
     """Resize keeping aspect ratio and pad to (h, w) like Ultralytics. Returns image, scale, pad."""
@@ -41,12 +44,14 @@ class OnnxDetector:
         conf=0.1,
         nms_iou=0.6,
         threads=4,
+        absorb=0.0,
     ):
         import onnxruntime as ort
 
         model = Path(model)
         if not model.is_file():
             raise ValueError(f"detector model not found: {model}. See training/README.md")
+        self.absorb = absorb
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -89,10 +94,17 @@ class OnnxDetector:
         xywh, best, cls = pred[keep, :4].astype(np.float32), best[keep], cls[keep]
         rects = np.c_[xywh[:, :2] - xywh[:, 2:] / 2, xywh[:, 2:]]
         idx = cv2.dnn.NMSBoxesBatched(
-            rects.tolist(), best.tolist(), cls.tolist(), self.conf, self.nms_iou
+            rects.tolist(),
+            best.tolist(),
+            cls.tolist(),
+            self.conf,
+            ABSORB_PRE_NMS if self.absorb else self.nms_iou,
         )
+        idx = np.array(idx).reshape(-1)
+        if self.absorb:
+            idx, best = self._absorb(rects, best, cls, idx)
         out = []
-        for i in np.array(idx).reshape(-1):
+        for i in idx:
             x, y, w, h = rects[i]
             box = (
                 float(np.clip((x - px) / scale / fw, 0, 1)),
@@ -103,6 +115,48 @@ class OnnxDetector:
             if box[2] - box[0] > 1e-3 and box[3] - box[1] > 1e-3:
                 out.append(Detection(box, round(float(best[i]), 4), int(cls[i])))
         return out
+
+    def _absorb(self, rects, best, cls, keep):
+        """One product, one box: a package box lying mostly inside another package box is that
+        product seen again in part (the sticky-note pack as card and notes). The outer box takes
+        the highest score and the inner boxes go; then the usual NMS. `keep` comes from a
+        permissive NMS (ABSORB_PRE_NMS), because the usual one deletes the whole-product
+        candidate when one of its parts scores higher (IoU of whole and notes is about 0.65).
+        """
+        best = best.copy()
+        packages = sorted(
+            (int(i) for i in keep if cls[i] == PACKAGE), key=lambda i: -rects[i][2] * rects[i][3]
+        )
+        gone = set()
+        for n, a in enumerate(packages):
+            if a in gone or best[a] < self.absorb:
+                continue
+            ax, ay, aw, ah = rects[a]
+            inner, parts = [], 0
+            for b in packages[n + 1 :]:
+                if b in gone:
+                    continue
+                bx, by, bw, bh = rects[b]
+                iw = min(ax + aw, bx + bw) - max(ax, bx)
+                ih = min(ay + ah, by + bh) - max(ay, by)
+                inter = max(iw, 0.0) * max(ih, 0.0)
+                if inter >= ABSORB_INSIDE * bw * bh:
+                    inner.append(b)
+                    # a near-duplicate of the outer box is not a part: plain NMS settles it
+                    parts += inter < 0.75 * (aw * ah + bw * bh - inter)
+            if parts:
+                for b in inner:
+                    best[a] = max(best[a], best[b])
+                    gone.add(b)
+        keep = [int(i) for i in keep if int(i) not in gone]
+        idx = cv2.dnn.NMSBoxesBatched(
+            [rects[i].tolist() for i in keep],
+            [float(best[i]) for i in keep],
+            [int(cls[i]) for i in keep],
+            self.conf,
+            self.nms_iou,
+        )
+        return [keep[j] for j in np.array(idx).reshape(-1)], best
 
     def _decode_end2end(self, pred, meta):
         """NMS-free head: each row is already one final box in input pixels."""
@@ -147,6 +201,7 @@ class OnnxDetector:
             "model_sha256": self.model_sha256,
             "input": list(self.size),
             "precision": "FP16" if self.fp16 else "FP32",
+            "absorb": self.absorb,
         }
 
 

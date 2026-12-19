@@ -24,6 +24,7 @@ class DetectorConfig:
     nms_iou: float = 0.6
     batch: int = 1
     threads: int = 4
+    absorb: float = 0.0  # 0 = off; else the least score of a package box that absorbs its parts
 
 
 @dataclass(frozen=True)

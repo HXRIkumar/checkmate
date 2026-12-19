@@ -11,6 +11,7 @@ providers = ["CPUExecutionProvider"]   # e.g. ["CoreMLExecutionProvider", "CPUEx
 input = [384, 640]       # network input height, width (letterboxed)
 conf = 0.1               # equal to tracker.low: ByteTrack uses low-score boxes in stage two
 nms_iou = 0.6
+absorb = 0.0               # >0: a package box of at least this score absorbs package boxes inside it
 batch = 1                # >1 trades latency for offline throughput
 threads = 4
 
