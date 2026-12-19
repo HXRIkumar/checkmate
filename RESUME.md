@@ -1,4 +1,4 @@
-# RESUME — how to pick CHECKMATE up again (updated 19 Dec 2026, 10:30 IST)
+# RESUME — how to pick CHECKMATE up again (updated 19 Dec 2026, 22:30 IST)
 
 If a session, a chat or a Colab VM is lost, everything needed to continue is named here.
 Nothing below depends on temporary folders; private data and models stay git-ignored.
@@ -8,8 +8,8 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | What | Where / name |
 | --- | --- |
 | Project | `~/Downloads/CHECKMATE Workspace/CHECKMATE` (its own git repo; parent folder is not a repo) |
-| Branch | `night-1218` (all work); `main` = the 16 Dec baseline. No remote, nothing pushed. |
-| Frozen system versions | tags `sim-frozen-v1`, `sim-frozen-v1.2`, `sim-frozen-v1.3` (current) |
+| Branch | `night-1218` (all work); `main` = the 16 Dec baseline. Remote: private GitHub repo, `night-1218` pushed. |
+| Frozen system versions | tags `sim-frozen-v1`, `sim-frozen-v1.2`, `sim-frozen-v1.3`; real footage: `real-frozen-v1` (locked test), `real-frozen-v2` (current) |
 | Progress log | `PROGRESS.md` (done / next / decisions / questions) |
 | Results write-up | `docs/SIMULATED_RESULTS.md`, `docs/BENCHMARKS.md`, `docs/MODEL.md` |
 | Review images | `private/review/` (regenerate: `.venv/bin/python tools/review_samples.py`) |
@@ -78,6 +78,7 @@ Nothing below depends on temporary folders; private data and models stay git-ign
 | `checkmate-yolo26n.onnx` / `-static.onnx` / `.pt` | `7d7ca3a77d9aacce` / `069bbef1d504d177` / `16cff88db3a0f971` | YOLO26n on exactly the v6 data (architecture study; ties v6); `configs/mac-coreml-yolo26n.toml` |
 | `checkmate-yolo11n-r5.onnx` / `-static` / `.pt` | `55a29884cb8f5ff4` / `7afc752901348e56` / `e63613c36ff9abdd` | **R5, the frozen real-v1 detector** (v6 + 783 real frames, repaired labels); `configs/real-v1.toml` |
 | `checkmate-yolo11n-r1/r2/r4*` | r1 `63df7cfa5f0d100e`, r2 `5d7f60441e189019`, r4 `56b36599aa571df7` (onnx) | earlier real rounds (docs/REAL_RESULTS.md) |
+| `dinov2-small-lean.onnx` | `47ceba4eeafaa9f7` | product recognition for `configs/real-v2.toml`: same numbers, faster (`training/export_dinov2.py`) |
 | `dinov2-small.onnx` | - | product recognition, exported by `training/export_dinov2.py` from `private/research/dinov2-small` |
 | `checkmate-rfdetr-nano.onnx` (+ `.classes.json`) | `55dbd15f2bf6a4ad` | RF-DETR Nano, v6 data, best EMA after 7 epochs: most accurate on real data, 72 ms/frame on the Mac CPU; `configs/mac-cpu-rfdetr.toml` (points at the epoch-3 file `checkmate-rfdetr-nano-ep3.onnx`, `ca0526e664f47adf`, used for the simulated packing run) |
 
@@ -114,7 +115,7 @@ Summarize any of them: `.venv/bin/python tools/summarize_results.py eval-v4split
 ## Everyday commands (from `CHECKMATE/`)
 
 ```sh
-.venv/bin/python -m unittest discover -s tests          # 68 tests
+.venv/bin/python -m unittest discover -s tests          # 86 tests
 .venv/bin/python -m checkmate demo --out private/demo-x --config configs/mac-coreml.toml
 .venv/bin/python -m checkmate evaluate data/sim-v4 --split test --methods scan-only,learned,oracle \
     --config configs/mac-coreml.toml --out private/results/eval-new
@@ -123,7 +124,7 @@ Summarize any of them: `.venv/bin/python tools/summarize_results.py eval-v4split
 
 ## Open items
 
-1. Real footage: record (docs/CAPTURE.md), label (`tools/annotator.html`), evaluate.
+1. Real footage: done for one station (docs/REAL_RESULTS.md); new clips needed for a fresh test of real-v2.
 2. Detector: v6 finds 2,816/2,898 real overhead products (RPC held-out scenes) and 448/502 real
    hands; fine-tune `checkmate-yolo11n-v6.pt` on ~200 labelled frames from the real camera
    (packets and hands) and re-run `training/rpc_probe.py`, `hand_probe.py`, `domain_probe.py`.

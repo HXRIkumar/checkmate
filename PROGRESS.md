@@ -37,13 +37,18 @@ evaluate once on session 2, report every training round. Details: `docs/REAL_FOO
   verified, 3/3 wrong clips blocked, 2/3 correct clips released, 0/5 clean orders with a wrong-box
   alarm, median alarm 433 ms; product on the pad named 30/30 from one photo each.
 - README rewritten around the real results; demo GIF from the audited test run of `s2-swap`.
+- **21:40-22:30 real-v2** (tag `real-frozen-v2`): split sticky-note pack merged into one box,
+  stolen tracks released while packets touch, threaded decoding, leaner recogniser. Practice clips
+  54/55 -> **55/55**, correct orders released 5/6 -> **6/6**, speed 29.3 -> **42.8 fps** measured in
+  turns. Second look at the test clips (not a fresh test): 28/31 -> 30/31; the false alarm in
+  `s2-clean-2` remains. Six helper agents hit the usage limit without reporting; their drafts
+  were recovered, checked and finished by hand.
 
 ### Questions for Hari (night 2)
 - The README's GIF shows your hands and table. OK to keep it in the (private) repo?
 - Can you spot-check a few test labels in `tools/annotator.html`? They are AI-made
   (`label_source: provisional`); your check would let the docs say "human-verified".
-- Next step worth doing: speed up product recognition (22.6 -> 30+ fps) and fix the sticky-note
-  pack still splitting (the one correct order held back on the test).
+- Next unbiased number: 4-6 new clips, recorded like session 2, would give real-v2 a fresh test.
 
 - Written, waiting for data: `training/audit_labels.py` (drops trays/pad read as "box", adopts
   confident student boxes, split by clip), `training/real_composites.py` (new arrangements of
