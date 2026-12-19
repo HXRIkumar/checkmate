@@ -29,6 +29,7 @@ class Embedder:
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.session = ort.InferenceSession(str(model), options, providers=list(providers))
         self.pad = pad
+        self.size = self.session.get_inputs()[0].shape[2]  # fixed at export: 224 or 168
 
     def __call__(self, frame, box):
         h, w = frame.shape[:2]
@@ -44,7 +45,8 @@ class Embedder:
         oy, ox = (side - crop.shape[0]) // 2, (side - crop.shape[1]) // 2
         canvas[oy : oy + crop.shape[0], ox : ox + crop.shape[1]] = crop
         rgb = cv2.cvtColor(
-            cv2.resize(canvas, (224, 224), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB
+            cv2.resize(canvas, (self.size, self.size), interpolation=cv2.INTER_AREA),
+            cv2.COLOR_BGR2RGB,
         )
         pixels = ((rgb.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[None]
         vector = self.session.run(None, {"pixels": np.ascontiguousarray(pixels)})[0][0]
