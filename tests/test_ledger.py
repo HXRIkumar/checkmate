@@ -186,6 +186,48 @@ class Packing(unittest.TestCase):
         self.assertNotIn("remove", [e["kind"] for e in ledger.events])
         self.assertIn({"unit": "u1", "reason": "removal unconfirmed"}, state["reviews"])
 
+    def test_product_recognition_relinks_a_broken_path_but_placement_needs_dwell(self):
+        def known(where):
+            box = seen("u1", where).box
+            return Observation("u1", box, True, identified=True)
+
+        for identified, expect in ((False, []), (True, ["identified", "place", "wrong_bag"])):
+            ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=2500)
+            ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+            for ms in range(33, 400, 33):
+                ledger.step(ms, [seen("u1", TABLE)])
+            # 1.2 s without any sight of the packet: far beyond the bridge, the path is broken.
+            for ms in range(1600, 1700, 33):
+                ledger.step(ms, [known(B) if identified else seen("u1", B)])
+            self.assertNotIn("place", [e["kind"] for e in ledger.events])  # no dwell yet
+            for ms in range(1733, 2600, 33):
+                ledger.step(ms, [known(B) if identified else seen("u1", B)])
+            kinds = [
+                e["kind"] for e in ledger.events if e["kind"] in ("identified", "place", "wrong_bag")
+            ]
+            self.assertEqual(kinds, expect, identified)
+
+    def test_product_recognised_in_the_other_bag_has_left_the_first(self):
+        ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=2500)
+        ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+        for ms in range(33, 700, 33):
+            ledger.step(ms, [seen("u1", B)])
+        for ms in range(1700, 2600, 33):
+            x, y = A
+            box = (x - 0.04, y - 0.06, x + 0.04, y + 0.06)
+            state = ledger.step(ms, [Observation("u1", box, True, identified=True)])
+        moves = [(e["kind"], e["bag"]) for e in ledger.events if e["kind"] in ("remove", "place")]
+        self.assertEqual(moves, [("place", "B"), ("remove", "B"), ("place", "A")])
+        self.assertIn("corrected", [e["kind"] for e in ledger.events])
+        self.assertEqual(state["reviews"], [])
+
+    def test_a_zone_on_the_frame_border_has_no_rim_there(self):
+        edge = {"A": (0.0, 0.0, 0.47, 0.48), "B": (0.555, 0.0, 1.0, 0.48)}
+        self.assertEqual(Observation("u1", (0.0, 0.0, 0.08, 0.2), True).region(edge), "A")
+        self.assertEqual(Observation("u1", (0.9, 0.1, 1.0, 0.3), True).region(edge), "B")
+        self.assertEqual(Observation("u1", (0.42, 0.1, 0.50, 0.3), True).region(edge), "rim")
+        self.assertEqual(Observation("u1", (0.0, 0.5, 0.08, 0.6), True).region(edge), "table")
+
     def test_no_scan_or_unknown_sku_never_uses_next_expected_sku(self):
         for scans in ([], [Scan("object", "?", "A")]):
             ledger = Ledger(ORDERS, ZONES)

@@ -14,6 +14,8 @@ def describe(event):
         return f"Check {event['unit']} — {event['reason']}"
     if kind == "carry":
         return f"Carried out of view — {event['sku']} (path inferred from the hand)"
+    if kind == "identified":
+        return f"Recognised {event['sku']} — {event['reason']}"
     sku, bag, target = event["sku"], event["bag"], event["target"]
     return {
         "scan": f"Scan {sku} for {target}",

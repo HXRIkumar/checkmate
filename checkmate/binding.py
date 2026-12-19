@@ -83,7 +83,7 @@ class Unit:
 
 
 class Binder:
-    def __init__(self, zones, pad, cfg, appearance=None):
+    def __init__(self, zones, pad, cfg, appearance=None, recognise=False):
         self.zones, self.pad, self.cfg = {k: tuple(v) for k, v in zones.items()}, tuple(pad), cfg
         # (signature, similarity): the colour histogram by default, or a learned embedding
         # (checkmate.appearance) whose thresholds are set in the same config section.
@@ -91,6 +91,9 @@ class Binder:
         # A learned embedding costs milliseconds: keep one per track, refreshed every 400 ms.
         # The colour histogram is cheap and stays exactly per frame.
         self.refresh_ms = 0 if appearance is None else 400
+        # With catalogue identity, a packet confidently recognised as its unit's product is
+        # marked so; the ledger may then re-link it after a gap (see Observation.identified).
+        self.recognise = recognise
         self.cache = {}
         self.first_seen = {}
         self.units = {}
@@ -229,7 +232,14 @@ class Binder:
                 # bridge for a short gap, rather than "weak identity", which breaks the path.
                 continue
             box = tuple(float(v) for v in t.box)
-            observations.append(Observation(name, box, clear, 0.4 if doubtful else 1.0))
+            identified = (
+                self.recognise
+                and not doubtful
+                and self.similarity(unit.sig, self._sig(ms, frame, t)) >= cfg.rebind_similarity
+            )
+            observations.append(
+                Observation(name, box, clear, 0.4 if doubtful else 1.0, identified=identified)
+            )
             unit.last, unit.last_ms = t.center, ms
             unit.carried.clear()
             cover = {tid: coverage(h.box, t.box) for tid, h in hand_tracks.items()}

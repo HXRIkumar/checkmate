@@ -46,6 +46,7 @@ class Observation:
     clear: bool
     quality: float = 1.0
     inferred: bool = False  # not seen: position inferred from the hand carrying it
+    identified: bool = False  # recognised as the scanned product (catalogue identity)
 
     def __post_init__(self):
         label(self.unit)
@@ -53,6 +54,7 @@ class Observation:
         if (
             type(self.clear) is not bool
             or type(self.inferred) is not bool
+            or type(self.identified) is not bool
             or type(self.quality) not in (int, float)
             or not 0 <= self.quality <= 1
         ):
@@ -61,7 +63,14 @@ class Observation:
     def region(self, zones):
         left, top, right, bottom = self.box
         for bag, (x, y, end_x, end_y) in zones.items():
-            if x < left and y < top and right < end_x and bottom < end_y:
+            # A zone that ends at the frame border has no rim there: nothing is seen beyond it.
+            inside = (
+                (x < left or x <= 0)
+                and (y < top or y <= 0)
+                and (right < end_x or end_x >= 1)
+                and (bottom < end_y or end_y >= 1)
+            )
+            if inside and left < end_x and top < end_y and right > x and bottom > y:
                 return bag
             if left < end_x and top < end_y and right > x and bottom > y:
                 return "rim"
@@ -220,6 +229,18 @@ class Ledger:
             return
         u.seen_ms = self.ms
         region = obs.region(self.zones)
+        if obs.identified and region in BAGS and u.at and region != u.at:
+            # Recognised as the scanned product in the other bag: it is no longer in the old one.
+            event = self._emit("remove", u, u.at)
+            event["reason"] = f"recognised in {region} (path not seen)"
+            u.at, u.rim_seen, u.outside_since, u.candidate = None, False, None, None
+            u.linked = True
+        elif obs.identified and not u.linked and region != u.at:
+            # Product recognition re-establishes who this is after a gap in its path; the
+            # placement itself still needs its own dwell and a clear release.
+            u.linked = True
+            event = self._emit("identified", u, region if region in BAGS else u.at)
+            event["reason"] = "recognised after a gap in its path"
         if region == "table" and u.at is None:
             u.linked = True
         if not u.linked and region != u.at:

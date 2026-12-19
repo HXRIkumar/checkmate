@@ -20,7 +20,9 @@ every row (`training/real_ap.py`: AP50, and objects found at the runtime thresho
 | R2 | v6 | R1 + 2,000 copy-paste composites | 0.961 | 0.972 | 1,397/1,496 | 259/277 | 34.6 min |
 
 R2 (composites) is a wash on product AP50 and slightly better on hands and box tightness
-(Ultralytics mAP50-95 0.894 vs 0.882). R3 (sticky-note relabel) was training at the pause.
+(Ultralytics mAP50-95 0.894 vs 0.882). R3 (sticky-note relabel: Grounding DINO prompted for
+"sticky notes", adopted under the same audit rules) trained, but the free Colab VM was recycled
+before its weights were downloaded; not rerun, since detection is no longer the bottleneck.
 
 ## 2. End-to-end decisions: development clips
 

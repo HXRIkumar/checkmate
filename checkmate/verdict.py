@@ -119,6 +119,12 @@ def verdicts(report, binding, orders=None):
             record["inferred_carry_ms"] = carries
             if state in DECISIVE:
                 reason += " (path partly inferred from the carrying hand)"
+        recognised = [e["ms"] for e in history if e["kind"] == "identified"]
+        recognised += [e["ms"] for e in history if e.get("reason", "").startswith("recognised in")]
+        if recognised:
+            record["identity_confirmed_ms"] = sorted(recognised)
+            if state in DECISIVE:
+                reason += " (identity confirmed by product recognition)"
         record.update(state=state, reason=reason)
         out.append(record)
     for row in binding["log"]:
