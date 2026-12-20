@@ -1,60 +1,179 @@
-# CHECKMATE
+# CHECKMATE — visual verification of scan-to-bag packing
 
-A packer scans six correct products for two orders. One product from A lands in B and one from B lands in A. Both scan lists and both counts still match. Can one overhead camera point to the two misplaced products and verify that the packer fixed them before sealing?
+**A barcode scan proves an item was scanned. It does not prove where the item went.** A packer
+filling two orders at once can scan every product correctly and still drop one into the wrong
+bag; scan counts match, the mistake ships. CHECKMATE watches the packing table with one overhead
+camera and answers, for every scanned unit:
 
-**Current checkpoint · 16 December 2026**  
-The local offline baseline is runnable. It has passed controlled software and pixel tests. **Zero real packing sessions have been evaluated.** The next input is [one short phone recording](docs/CAPTURE.md). Keep it in [private/dev](private/dev/).
+> *Did the packet that was scanned visibly end up in the bag its order expects — and if not, was
+> the mistake visibly corrected before sealing?*
 
-[Watch the clearly simulated demonstration](private/demo/CHECKMATE-simulated-demo.mp4) · [Migration and connections](docs/MIGRATION.md) · [Measured results and limits](docs/RESULTS.md) · [Recording guide](docs/CAPTURE.md) · [Video workflow and evaluation](docs/EVALUATE.md)
+![CHECKMATE evidence video (SIMULATED clip)](docs/assets/demo.gif)
 
-## Try the simulated swap
+<sub>SIMULATED scene rendered by `checkmate.synth`; detector, tracker, binder and ledger run for
+real. Boxes: packets tied to a scan (green ok · red wrong bag · gold check), dotted = hand.</sub>
 
-Run from this folder. The lightweight environment is installed here. Each run writes a new directory. Choose a fresh name when repeating commands.
+> [!IMPORTANT]
+> **Status — simulation-validated prototype.** Every accuracy number below comes from
+> procedurally generated clips with exact labels. **No real packing footage has been evaluated
+> yet.** The recording guide, annotation tool and one-command evaluation are ready for it.
 
-```sh
-.venv/bin/python -m checkmate replay examples/swap.json examples/swap.jsonl --out private/results/my-replay
-.venv/bin/python -m checkmate audit private/results/my-replay --source examples/swap.jsonl
-.venv/bin/python -m checkmate score private/results/my-replay examples/swap.truth.json
+## What it does
+
+```mermaid
+flowchart LR
+    V[Video<br/>ms clock] --> D[YOLO11n detector<br/>packages + hands<br/>ONNX Runtime]
+    D --> T[ByteTrack<br/>time-aware Kalman]
+    T --> B[Scan binder<br/>identity verify + repair]
+    S[Scan feed] --> B
+    B --> L[Causal ledger<br/>place · remove · wrong bag · fix]
+    S --> L
+    L --> R[6 decision states<br/>+ evidence]
+    R --> A[Alerts<br/>raise → verified clear]
+    L -.-> X[(Audited run<br/>replayable)]
 ```
 
-The [saved trace report](private/results/09-swap/report.json) and [score](private/results/09-swap/score.json) show what the packer would see in the scripted example.
+Every scanned unit ends in exactly one state, with timestamps and a reason:
 
-| Video clock | Observed event or instruction |
+| State | Meaning |
 | --- | --- |
-| 0.70 s | Move lime from B to A |
-| 2.00 s | Move mint from A to B |
-| 2.80 s | Lime has left B. Its warning stays open. |
-| 3.50 s | Lime has settled in A. One warning remains. |
-| 4.10 s | Mint has left A. Its warning stays open. |
-| 4.90 s | Mint has settled in B. Both visible inventories match. |
+| `VERIFIED_CORRECT` | Observed release into the expected bag, still visible there |
+| `CONFIRMED_WRONG_PLACEMENT` | Observed release into the other bag (or an extra unit) — alert stays open |
+| `WRONG_THEN_CORRECTED` | Observed mistake **and** observed, verified fix — the original error stays in the audit trail |
+| `UNSCANNED_ITEM` | A packet settled in a bag with no scan behind it |
+| `SCAN_NOT_ASSOCIATED` | A scan that could not be tied to exactly one physical packet |
+| `UNCERTAIN` | The camera did not see enough (hidden transfer, lost path) — **never forced into right/wrong** |
 
-The times above come from **simulated observations**. The scanner and order feed are also simulated. A scan-only comparison sees matching totals because it never observes the destination. No equal-weight claim is made.
+## Engineering highlights
 
-## What the baseline does
+- **Decision core kept, perception made replaceable.** The original causal, audited ledger is the
+  single decision authority. The new learned path emits the same evidence stream as the classical
+  tracker, so `audit`, `score` and `render` work unchanged and comparisons are like for like.
+- **Detector trained on the free Colab T4** — YOLO11n fine-tuned on 4,000 domain-randomized
+  synthetic stills (29.6 min), exported to ONNX / TorchScript / Core ML / INT8; the runtime needs
+  only ONNX Runtime + NumPy.
+- **ByteTrack written from scratch on a millisecond clock** (phone video has variable frame rate),
+  class-separated two-stage association.
+- **Identity that survives overlap.** Measured failure: tracker ID swaps when a carried packet
+  passes over resting ones, even with perfect boxes. Fix: occlusion-aware crossing handling,
+  appearance verification against the scan-time crop, Hungarian swap repair among packets
+  that overlapped (fired on dev clips with perfect boxes; re-links are checked against ground
+  truth in every evaluation).
+- **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
+  errors — every fix was found by tracing a failure to its layer, on development data only.
+- **Observed vs inferred, explicitly.** A packet hidden inside the hand that carries it is linked
+  through the hand as *inferred* evidence: it can keep an identity alive but can never place or
+  remove anything, and decisions that relied on it say so.
+- **An independent adversarial review** of the code and claims was run and acted on (scoring of
+  hidden events, seal outcome, unit pairing, false unscanned alarms, unbacked numbers).
+- **Evaluation that cannot flatter itself:** five metric levels, Wilson 95% intervals with counts,
+  locked test split by session/seed, SIMULATED vs RECORDED never pooled, an unobservable event
+  answered `UNCERTAIN` scored as correct and a guess scored as wrong.
+- **Tamper-evident runs:** source/plan/trace/code hashes; `audit` replays every ledger state from
+  stored evidence.
 
-- Accepts a product identifier, unique unit ID, intended order and scan time. One retried ID counts once. A second unit of the same SKU has its own ID.
-- In recorded video, binds a scan to a single visible package in a fixed presentation area. Compares the nearest foreground rectangle with a second method using matched local print features and motion limits.
-- Requires a visible path from the table into a fixed box, a clear outline and 400 ms of stability inside the rim. It records removal separately. A wrong-bag warning clears only after a verified move to the correct box.
-- Keeps last-known locations separate from visible contents. Missing evidence, an unscanned item, an ambiguous carry or a camera shift can trigger a check. The operator must inspect unresolved cases before sealing.
-- Writes the observations, event history, source hashes, settings and code snapshot locally. A separate command renders the original recording with paths, box inventories, outstanding corrections and visible simulation disclosures.
+## Results — SIMULATED, locked test splits
 
-The visual baseline assumes a stable camera, shallow boxes and separated packages with visible print. Its clearance test uses foreground geometry as a proxy for hand withdrawal. It does not see through a bag, measure depth, identify a product from scratch, or operate a live production gate. A person can still hold a packet above a box in a way that fools this proxy. A scan association can be wrong. **Verified** means the observed state matches the provided plan under those assumptions.
+Each system version was frozen and run **once** on a split it had never seen (new sessions,
+new bag/pad geometry). The scorer counts a hidden event as correct only when answered
+UNCERTAIN, and every decisive wrong state as a failure. Brackets are Wilson 95% intervals.
+Protocol, history and failure analysis: [docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
 
-## Research decisions
+**System v1.3 on sim-v4** (20 clips, 2 sessions, 117 units, 18 wrong placements):
 
-Keep scans as the SKU source. In the [public photo pilot](docs/RECOGNITION.md), DINOv2 made 87 errors in 168 forced choices. In a [separate exploratory comparison](docs/OCR.md), reading the print helped some known variants and accepted more unknown products. Neither model can clear a warning. Both experiments use separate optional tools.
+| Method (same clips, labels, rules) | Wrong clips blocked | Correct clips released | Units decided correctly | Decided wrongly | Corrections recognised |
+| --- | --- | --- | --- | --- | --- |
+| Scan-only (counts) | **0/8** | 10/12 | 94/116 | 20/116 | 0/10 |
+| Classical foreground + SIFT ¹ | 8/8 | 0/12 | 2/116 | 0/116 | 0/10 |
+| **Learned v1.3** | **8/8** [68–100%] | **9/12** [47–91%] | **113/116** [93–99%] | **2/116** | **8/10** |
+| Oracle boxes (perception upper bound) | 8/8 | 10/12 | 111/116 | 4/117 | 9/10 |
 
-Keep the original goals and market evidence in [the handoff](../Transfer/Ideas.md). The reference [AETHER](../README.md) and [Sightline](../runs/field/iteration-04/) files remain in the parent workspace. The current decision is to collect real packing evidence before trying hand pose, masks, a second view, DINOv3, a vision-language model, fine-tuning or GPU optimization. Compare one change at a time against the same frozen baseline.
+¹ measured on the sim-v2 test split (same protocol): it abstains on 112/114 units.
 
-## Run the checks
+- **No wrong placement was ever decided "correct"** and no frame ever showed "verified" while a
+  labelled error was open — on all four locked splits. The 3 non-matching units are one
+  abstention and two corrections that were made but not seen (the alert stays open).
+- Wrong-placement alerts: recall 16/18 (both misses are the deliberately **hidden** releases,
+  answered UNCERTAIN), precision 16/16, 0/16 clean orders with a false alert, median 533 ms from
+  release to alert (incl. the 400 ms stillness dwell).
+- Scan → packet association 114/114; identity re-links checked against ground truth 11/11;
+  frame level: package P/R 99.9% / 99.8%, MOTA 0.994, IDF1 0.972.
+- **The honest history:** v1.0 looked fine on a fixed-geometry test split, but the first split
+  with new session layouts released only 2/12 correct clips. Perfect boxes (oracle) failed the
+  same way, which located the problem in association, not detection. Two measured fixes later
+  (v1.2, v1.3), each confirmed on a fresh split: 9/12.
+
+## Hardware benchmarks
+
+Detector at 3×384×640, batch 1 (full tables, conditions and caveats:
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
+
+| Device | Backend | p50 latency | Throughput |
+| --- | --- | ---: | ---: |
+| **Apple M4 Neural Engine** | Core ML FP16 | **1.79 ms** | 559 img/s |
+| Apple M4 | ONNX Runtime + CoreML EP, static shape | 5.1 ms | 195 img/s |
+| Apple M4 GPU | PyTorch MPS FP16 | 16.3 ms | 61 img/s (307 at batch 8) |
+| Apple M4 CPU | ONNX Runtime FP32 / INT8 | 24–64 ms (load-dependent) | INT8 2.3× FP32 at batch 8 |
+| Tesla T4 (Colab free) | ONNX Runtime CUDA FP32 | 4.0 ms | 249 img/s (PyTorch FP16 b32: 749) |
+
+**End to end on the MacBook (decode → detector → ByteTrack → binder → ledger): 71 FPS, mean
+latency 11 ms, worst-clip p95 19 ms**, with decisions identical to the FP32 CPU path. Findings
+worth keeping: pinning ONNX shapes made the CoreML EP 7× faster; naive INT8 destroyed every
+detection (YOLO's concatenated box/score head) until the decode tail was kept in float; for a
+live camera, batching only adds latency.
+
+## Quick start
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -q
-.venv/bin/ruff check .
-.venv/bin/ruff format --check checkmate tests
-.venv/bin/python -m tests.pixel_trials --width 960 --out private/results/my-pixel-tests
+# environment (Python 3.12): uv venv --python 3.12 .venv && uv pip install -r requirements-dev.txt
+.venv/bin/python -m checkmate demo --out private/demo-run            # SIMULATED clip → evidence video
+.venv/bin/python -m checkmate synth --out data/sim-v1                 # 30 scripted clips, dev/test by seed
+.venv/bin/python -m checkmate evaluate data/sim-v1 --split test \
+    --methods scan-only,spatial,appearance,learned,oracle --out private/results/eval
+.venv/bin/python -m checkmate analyse PLAN.json VIDEO.mp4 --config configs/default.toml --out private/results/run1
+.venv/bin/python -m checkmate audit private/results/run1 --source VIDEO.mp4
+.venv/bin/python -m checkmate render private/results/run1 VIDEO.mp4 --out private/results/run1.mp4
+.venv/bin/python -m checkmate bench models/checkmate-yolo11n.onnx --out private/results/bench.json
+.venv/bin/python -m unittest discover -s tests                        # 68 tests
 ```
 
-To rebuild only in a fresh checkout, install Python 3.12 with `uv venv --python 3.12 .venv` and install the pinned packages with `uv pip install --python .venv/bin/python -r requirements-dev.txt`. Run from CHECKMATE, keeping the original project's environment separate. The optional photo experiments have their own [instructions](docs/RECOGNITION.md).
+Real footage: follow [docs/CAPTURE.md](docs/CAPTURE.md), label with
+[`tools/annotator.html`](docs/ANNOTATE.md) (offline, keyboard-driven, validates against the
+scorer), then run `evaluate` on the folder. Models are git-ignored; see
+[docs/MODEL.md](docs/MODEL.md) to reproduce them on a free Colab T4.
 
-Private recordings, calibration stills, labels, logs, research archives, models and outputs belong under `private/`. No upload, remote service, login, GPU or browser is required to replay, process video or score. Keep the entire parent transfer private.
+## Limitations (read before trusting a number)
+
+- **Simulated evidence only.** The detector was trained and tested on synthetic scenes. A probe
+  on real product photos shows the domain gap is real: v1 fires "package" on 99% of real packaging
+  but also on 91–96% of fruit and vegetable photos (see [docs/MODEL.md](docs/MODEL.md)). It must
+  be fine-tuned on real frames before any real-world claim.
+- **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
+  inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
+  See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+- **Identical packets** can only be told apart by an unbroken track; appearance repair cannot
+  separate true lookalikes.
+- **Small samples.** Each locked split has 20 clips from 2 simulated sessions: intervals are wide
+  and clips within a session are correlated. Treat results as feasibility evidence.
+- **Full stacking.** A packet completely covered by a later one is not visible, so its order cannot
+  be verified at the end (the system holds the seal rather than assume it is still there).
+- **Inferred carry is a judgement call.** A packet hidden in the carrying hand is linked through
+  the hand; a sleight of hand that swaps packets inside a fist would not be seen. Such decisions
+  are marked `inferred_carry_ms` so they can be audited or disabled (`carry_ms = 0`).
+- Scan input is a structured event file, not scanner hardware. `checkmate live` runs on a camera
+  or a paced file, but has not been measured with a physical camera.
+
+## Repository map
+
+| Path | What |
+| --- | --- |
+| `checkmate/` | Library and CLI (`python -m checkmate …`) — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| `configs/default.toml` | Every tunable; its digest is stored in each run |
+| `training/` | Colab T4 training/export/benchmark script, Core ML export, Mac torch benchmarks |
+| `tools/annotator.html` | Offline labelling tool for real recordings |
+| `tests/` | Unit, integration and end-to-end tests (incl. audit replay of a simulated clip) |
+| `docs/` | [Assessment](docs/ASSESSMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Capture](docs/CAPTURE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
+| `PROGRESS.md` | Work log, decisions and open questions |
+
+Private recordings, labels, models and results live under `private/`, `data/` and `models/`
+and are never committed.

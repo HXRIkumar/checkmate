@@ -117,6 +117,75 @@ class Packing(unittest.TestCase):
         self.assertEqual({r["unit"] for r in together["reviews"]}, {"u1", "u2"})
         self.assertEqual(self.ledger.step(800, pair(A, B))["status"], "uncertain")
 
+    def test_short_detector_dropouts_are_bridged_only_when_enabled(self):
+        path = [TABLE, (0.5, 0.55), None, None, (0.6, 0.45), None, *[B] * 15]
+        for bridge, expect in ((0, []), (220, ["place", "wrong_bag"])):
+            ledger = Ledger(ORDERS, ZONES, bridge_ms=bridge)
+            ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+            for i, where in enumerate(path, start=1):
+                ledger.step(i * 33, [seen("u1", where)] if where else [])
+            kinds = [e["kind"] for e in ledger.events if e["kind"] in ("place", "wrong_bag")]
+            self.assertEqual(kinds, expect, f"bridge_ms={bridge}")
+
+    def test_a_gap_longer_than_the_bridge_still_breaks_the_path(self):
+        ledger = Ledger(ORDERS, ZONES, bridge_ms=220)
+        ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+        ledger.step(100, [seen("u1", (0.5, 0.55))])
+        ledger.step(400, [])  # 300 ms without the packet
+        for ms in range(433, 1300, 33):
+            state = ledger.step(ms, [seen("u1", B)])
+        self.assertFalse([e for e in ledger.events if e["kind"] == "place"])
+        self.assertEqual(state["reviews"], [{"unit": "u1", "reason": "path lost"}])
+        with self.assertRaises(ValueError):
+            Ledger(ORDERS, ZONES, bridge_ms=500)
+
+    def test_overlap_limit_is_original_by_default_and_raisable_for_per_packet_detections(self):
+        near_b = (B[0] + 0.035, B[1])  # boxes overlap ~56% of the smaller box
+        for limit, ambiguous in ((0.30, True), (0.80, False)):
+            ledger = Ledger(ORDERS, ZONES, ambiguous_overlap=limit)
+            ledger.step(0, pair((0.4, 0.8), (0.6, 0.8)), SCANS)
+            for ms in range(100, 701, 100):
+                state = ledger.step(ms, pair(near_b, B))
+            reasons = {r["reason"] for r in state["reviews"]}
+            self.assertEqual("multiple or overlapping items" in reasons, ambiguous, limit)
+        self.assertEqual(Ledger(ORDERS, ZONES).ambiguous_overlap, 0.30)
+        with self.assertRaises(ValueError):
+            Ledger(ORDERS, ZONES, ambiguous_overlap=0.99)
+
+    def test_inferred_carry_links_identity_but_never_places_or_removes(self):
+        def carried(where):
+            return Observation(
+                "u1",
+                (where[0] - 0.05, where[1] - 0.06, where[0] + 0.05, where[1] + 0.08),
+                False,
+                1.0,
+                inferred=True,
+            )
+
+        path = [("seen", TABLE), ("seen", (0.5, 0.6))] + [("hand", (0.6, 0.5))] * 18
+        path += [("seen", B)] * 15
+        for carry_ms, expect in ((0, []), (2500, ["carry", "place", "wrong_bag"])):
+            ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=carry_ms)
+            ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+            for i, (kind, where) in enumerate(path, start=1):
+                obs = seen("u1", where) if kind == "seen" else carried(where)
+                ledger.step(i * 33, [obs])
+            kinds = [
+                e["kind"] for e in ledger.events if e["kind"] in ("carry", "place", "wrong_bag")
+            ]
+            self.assertEqual(kinds, expect, carry_ms)
+        # A unit already in a bag, carried out of sight and seen in the other bag: no removal
+        # was observed, so the move cannot count as a correction.
+        ledger = Ledger(ORDERS, ZONES, bridge_ms=220, carry_ms=2500)
+        ledger.step(0, [seen("u1", TABLE)], SCANS[:1])
+        for ms in range(33, 700, 33):
+            ledger.step(ms, [seen("u1", B)])
+        ledger.step(733, [carried((0.6, 0.3))])
+        for ms in range(766, 1500, 33):
+            state = ledger.step(ms, [seen("u1", A)])
+        self.assertNotIn("remove", [e["kind"] for e in ledger.events])
+        self.assertIn({"unit": "u1", "reason": "removal unconfirmed"}, state["reviews"])
+
     def test_no_scan_or_unknown_sku_never_uses_next_expected_sku(self):
         for scans in ([], [Scan("object", "?", "A")]):
             ledger = Ledger(ORDERS, ZONES)

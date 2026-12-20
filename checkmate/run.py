@@ -100,8 +100,8 @@ def trace_records(path):
             )
 
 
-def _process(plan, scans, frames, emit):
-    ledger = Ledger(plan["orders"], plan["zones"])
+def _process(plan, scans, frames, emit, bridge_ms=0, ambiguous_overlap=0.30, carry_ms=0):
+    ledger = Ledger(plan["orders"], plan["zones"], bridge_ms, ambiguous_overlap, carry_ms)
     next_scan, count = 0, 0
     for ms, observe in frames:
         due = []
@@ -155,7 +155,15 @@ def _record(plan_path, source, out, frames, settings):
                 + "\n"
             )
 
-        result = _process(plan, scans, frames, emit)
+        result = _process(
+            plan,
+            scans,
+            frames,
+            emit,
+            settings.get("bridge_ms", 0),
+            settings.get("ambiguous_overlap", 0.30),
+            settings.get("carry_ms", 0),
+        )
     elapsed = time.perf_counter() - started
     report = {
         **result,
@@ -240,7 +248,15 @@ def audit(out, source=None):
             if json.loads(next(recorded))["state"] != state:
                 raise ValueError(f"state mismatch at {ms} ms")
 
-        recomputed = _process(plan, scans, _observed(trace), verify)
+        recomputed = _process(
+            plan,
+            scans,
+            _observed(trace),
+            verify,
+            report.get("bridge_ms", 0),
+            report.get("ambiguous_overlap", 0.30),
+            report.get("carry_ms", 0),
+        )
     for key, value in recomputed.items():
         if json.loads(json.dumps(value)) != report[key]:
             raise ValueError(f"replay mismatch in {key}")

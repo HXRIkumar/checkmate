@@ -94,6 +94,7 @@ class Overlay:
         self.trails = {}
         self.fixes = deque(e for e in report["events"] if e["kind"] == "corrected")
         self.last_fix = None
+        self.tracks = {}
 
     def _inventory(self, draw, state, bag, top):
         x = 1152
@@ -180,6 +181,26 @@ class Overlay:
             tx, ty = min(x, left + w - tag), max(top, y - 26)
             draw.rectangle((tx, ty, tx + tag, ty + 26), BG)
             write(draw, tx + 8, ty + 5, name, 17, color, "bold", tag - 14)
+        perceived = self.tracks.get(ms)
+        if perceived:
+            # Learned runs: hands (thin, dotted outline) and packages not yet tied to a scan.
+            bound = {box(o["box"]) for o in row["observations"]}
+            for t in perceived["tracks"]:
+                if not t[6]:
+                    continue
+                rect = box(t[1:5])
+                if t[5] == 1:
+                    x, y, r, b = rect
+                    for i in range(x, r, 10):
+                        draw.line((i, y, min(i + 5, r), y), "#E8B4F8", 2)
+                        draw.line((i, b, min(i + 5, r), b), "#E8B4F8", 2)
+                    for j in range(y, b, 10):
+                        draw.line((x, j, x, min(j + 5, b)), "#E8B4F8", 2)
+                        draw.line((r, j, r, min(j + 5, b)), "#E8B4F8", 2)
+                    write(draw, x + 3, b + 3, "hand", 14, "#E8B4F8", "mono")
+                elif rect not in bound:
+                    draw.rectangle(rect, outline="#7F8F8C", width=1)
+                    write(draw, rect[0] + 3, rect[3] + 3, f"#{t[0]}", 13, "#9FB0AC", "mono")
         self._inventory(draw, state, "A", 102)
         self._inventory(draw, state, "B", 411)
         title, color, lines = actions(state, self.last_fix, ms)
@@ -201,6 +222,10 @@ def render(run, source, out):
         raise ValueError("choose a new .mp4 path")
     plan, _ = read_plan(run / "plan.json")
     overlay = Overlay(plan, report)
+    tracks = run / "tracks.jsonl.gz"
+    if tracks.is_file():
+        with gzip.open(tracks, "rt") as f:
+            overlay.tracks = {row["ms"]: row for row in map(json.loads, f)}
     with (
         gzip.open(run / "trace.jsonl.gz", "rt") as trace,
         out.open("xb") as target,

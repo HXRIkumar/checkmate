@@ -1,0 +1,8 @@
+# Apple silicon deployment profile: identical to default.toml except the detector backend.
+# CoreML EP needs a static-shape graph (dynamic dims split the graph between CoreML and CPU);
+# `python -m checkmate bench models/checkmate-yolo11n.onnx` writes the static copy.
+
+[detector]
+model = "models/checkmate-yolo11n-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1

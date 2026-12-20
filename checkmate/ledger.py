@@ -45,12 +45,14 @@ class Observation:
     box: Box
     clear: bool
     quality: float = 1.0
+    inferred: bool = False  # not seen: position inferred from the hand carrying it
 
     def __post_init__(self):
         label(self.unit)
         check_box(self.box)
         if (
             type(self.clear) is not bool
+            or type(self.inferred) is not bool
             or type(self.quality) not in (int, float)
             or not 0 <= self.quality <= 1
         ):
@@ -122,10 +124,33 @@ class Unit:
     review: str | None = None
     blocked_since: int | None = None
     blocked_anchor: tuple = ()
+    carry_since: int | None = None
 
 
 class Ledger:
-    def __init__(self, orders, zones):
+    def __init__(self, orders, zones, bridge_ms=0, ambiguous_overlap=0.30, carry_ms=0):
+        """bridge_ms > 0 keeps a unit's path linked across observation gaps up to that length.
+
+        The default 0 keeps the original rule (any missing sample breaks the link). Evidence
+        never accumulates during a gap: dwell, removal and blocking timers restart.
+
+        ambiguous_overlap: two observations overlapping at least this fraction of the smaller
+        box are treated as indistinguishable. 0.30 is the original rule for a tracker that merges
+        touching packets; a source with separate per-packet detections and identity checks may
+        raise it. Both values are stored in the run report and replayed by audit.
+        """
+        if not 0 <= bridge_ms <= MAX_GAP_MS:
+            raise ValueError("bridge_ms must be within 0..MAX_GAP_MS")
+        if not 0.30 <= ambiguous_overlap <= 0.95:
+            raise ValueError("ambiguous_overlap must be within 0.30..0.95")
+        if not 0 <= carry_ms <= 5000:
+            raise ValueError("carry_ms must be within 0..5000")
+        self.bridge_ms = bridge_ms
+        self.ambiguous_overlap = ambiguous_overlap
+        # carry_ms > 0: an observation marked `inferred` (packet hidden inside the hand that is
+        # carrying it) keeps the identity chain linked for up to carry_ms. It is never evidence
+        # of a placement or a removal; the history records a "carry" event. 0 = original rule.
+        self.carry_ms = carry_ms
         if set(orders) != set(BAGS) or set(zones) != set(BAGS):
             raise ValueError("two orders and two regions, keyed A and B, are required")
         for bag in BAGS:
@@ -162,6 +187,31 @@ class Ledger:
             u.rim_seen = False
             u.blocked_since = None
             u.candidate = u.outside_since = None
+        if obs is not None and obs.inferred:
+            if self.carry_ms and u.linked:
+                if u.carry_since is None:
+                    u.carry_since = self.ms
+                    self._emit("carry", u, u.at)["reason"] = "carried out of view (inferred)"
+                if self.ms - u.carry_since <= self.carry_ms:
+                    u.seen_ms = self.ms
+                    u.candidate = u.outside_since = u.blocked_since = None
+                    # Visible rim evidence from before the carry is kept; time outside the old
+                    # bag must still be seen afterwards (outside_since restarts) to count.
+
+                    u.review = None
+                    return
+            obs = None  # no carry allowance: the packet is simply not visible
+        elif obs is not None:
+            u.carry_since = None
+        if (
+            obs is None
+            and u.linked
+            and u.seen_ms is not None
+            and self.ms - u.seen_ms <= self.bridge_ms
+        ):
+            # A brief detector dropout (e.g. a hand over the packet) inside the allowed gap.
+            u.candidate = u.outside_since = u.blocked_since = None
+            return
         if obs is None or obs.quality < 0.5:
             # Even one missing sample at a boundary can hide a handoff.
             u.linked = u.rim_seen = False
@@ -247,7 +297,13 @@ class Ledger:
         by_id = {obs.unit: obs for obs in observations}
         ambiguous = set()
         for a, b in combinations(observations, 2):
-            if a.unit == b.unit or overlap(a.box, b.box) >= 0.30:
+            if a.inferred or b.inferred:
+                # A carrying hand's box says nothing about other packets; two units inferred in
+                # the same hand are indistinguishable.
+                if a.inferred and b.inferred and overlap(a.box, b.box) >= 0.5:
+                    ambiguous.update((a.unit, b.unit))
+                continue
+            if a.unit == b.unit or overlap(a.box, b.box) >= self.ambiguous_overlap:
                 ambiguous.update((a.unit, b.unit))
         pending = {}
         missing = [

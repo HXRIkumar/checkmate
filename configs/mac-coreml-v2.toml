@@ -1,0 +1,7 @@
+# Apple silicon profile with detector v2 (cut-paste real textures + real distractor negatives).
+# Identical to mac-coreml.toml except the model file. See docs/MODEL.md for the v1/v2 comparison.
+
+[detector]
+model = "models/checkmate-yolo11n-v2-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1

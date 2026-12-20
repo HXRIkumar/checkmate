@@ -1,0 +1,6 @@
+# CPU-only profile with the static INT8 (QDQ, per-channel) detector. Use only after checking its
+# accuracy delta on your own dev clips (docs/BENCHMARKS.md reports the simulated one).
+
+[detector]
+model = "models/checkmate-yolo11n-int8.onnx"
+providers = ["CPUExecutionProvider"]
