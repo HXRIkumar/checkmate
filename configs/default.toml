@@ -33,6 +33,10 @@ rebind_radius = 0.12     # normalized distance from the unit's last observed cen
 verify_similarity = 0.5  # appearance check after two packets overlapped (ID-swap guard)
 doubt_grace_ms = 200     # withhold (not weaken) an unconfirmed identity this long; keep < ledger.bridge_ms
 carry_coverage = 0.3     # hand covering at least this much of a packet when it vanished => carried
+appearance = "hsv"       # identity: "hsv" colour histogram, "dinov2" pairwise embedding, or
+                         # "catalog" = which catalogue product (one photo each; recommended for real use)
+catalog = "private/sku/refs"   # product photos P1.png, P2.png, ... for appearance = "catalog"
+appearance_model = "models/dinov2-small.onnx"   # used when appearance = "dinov2" (training/export_dinov2.py)
 
 [ledger]
 bridge_ms = 220          # keep a path linked across detector dropouts up to this gap (0 = original)

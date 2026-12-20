@@ -119,6 +119,12 @@ def verdicts(report, binding, orders=None):
             record["inferred_carry_ms"] = carries
             if state in DECISIVE:
                 reason += " (path partly inferred from the carrying hand)"
+        recognised = [e["ms"] for e in history if e["kind"] == "identified"]
+        recognised += [e["ms"] for e in history if e.get("reason", "").startswith("recognised in")]
+        if recognised:
+            record["identity_confirmed_ms"] = sorted(recognised)
+            if state in DECISIVE:
+                reason += " (identity confirmed by product recognition)"
         record.update(state=state, reason=reason)
         out.append(record)
     for row in binding["log"]:
@@ -132,7 +138,8 @@ def verdicts(report, binding, orders=None):
                     "evidence_ms": [row["ms"]],
                     "tracks": [row["track"]],
                     "state": "UNSCANNED_ITEM",
-                    "reason": f"packet settled in {row['bag']} without a scan",
+                    "reason": f"packet settled in {row['bag']} without a scan"
+                    + (f" (looks like {row['looks_like']})" if row.get("looks_like") else ""),
                 }
             )
     counts = {s: sum(r["state"] == s for r in out) for s in STATES}
@@ -160,13 +167,18 @@ def _truth_state(target, history):
     return ("WRONG_THEN_CORRECTED" if location == target else "CONFIRMED_WRONG_PLACEMENT"), location
 
 
-def truth_states(truth):
+def truth_states(truth, scans=None):
     """Expected decision per labelled unit.
 
     Keyed by unit id when the labels carry one (two units of one SKU stay separate), otherwise by
-    (sku, target). A unit with any release labelled observable=false expects UNCERTAIN.
+    (sku, target). A unit with any release labelled observable=false expects UNCERTAIN. With the
+    clip's scan feed given, a known product that was put in a bag but never scanned expects
+    UNSCANNED_ITEM: physically it may be in its own bag, but it was never billed.
     """
     keyed = all("unit" in e for e in truth["events"])
+    scanned = (
+        None if scans is None else {s["unit"] if keyed else (s["sku"], s["target"]) for s in scans}
+    )
     seq = defaultdict(list)
     for e in truth["events"]:
         seq[e["unit"] if keyed else (e["sku"], e["target"])].append(e)
@@ -174,6 +186,12 @@ def truth_states(truth):
     for key, history in seq.items():
         target = history[0]["target"]
         state, location = _truth_state(target, history)
+        if (
+            scanned is not None
+            and key not in scanned
+            and any(e["kind"] == "place" for e in history)
+        ):
+            state = "UNSCANNED_ITEM"
         out[key] = {
             "sku": history[0]["sku"],
             "target": target,
@@ -184,24 +202,33 @@ def truth_states(truth):
     return out
 
 
-def compare(predicted, truth):
+def compare(predicted, truth, scans=None):
     """Pair labelled units with decisions. Returns rows for a confusion matrix.
 
     Pairs by unit id when the labels carry ids (simulated data, where unit ids equal scan ids),
     else by (sku, expected order). Unscanned packets pair in order of appearance. Decisions with
     no labelled unit become rows with truth "NONE".
     """
-    states = truth_states(truth)
+    states = truth_states(truth, scans)
     keyed = all("unit" in e for e in truth["events"])
     unscanned = [d for d in predicted["decisions"] if d["state"] == "UNSCANNED_ITEM"]
+
+    def take(bag):
+        """The next unscanned decision, preferring one raised in the labelled bag."""
+        same = [d for d in unscanned if d.get("observed") == bag]
+        choice = (same or unscanned or [None])[0]
+        if choice is not None:
+            unscanned.remove(choice)
+        return choice
+
     pool = defaultdict(list)
     for d in predicted["decisions"]:
         if d["state"] != "UNSCANNED_ITEM":
             pool[d["unit"] if keyed else (d["sku"], d["expected"])].append(d)
     rows = []
     for key, t in states.items():
-        if t["target"] == "unknown":
-            match = unscanned.pop(0) if unscanned else None
+        if t["state"] == "UNSCANNED_ITEM":
+            match = take(t["final"])
         else:
             match = pool[key].pop(0) if pool[key] else None
         rows.append(
@@ -237,9 +264,12 @@ def correct(row):
     return row["predicted"] == row["truth"]
 
 
-def final_packing_correct(truth, orders):
-    """Did the physical packing end correct? Every order item in its bag, nothing extra in bags."""
-    states = truth_states(truth)
+def final_packing_correct(truth, orders, scans=None):
+    """Did the packing end correct? Every order item in its bag, nothing extra in the bags, and
+    (with the scan feed given) nothing in a bag that was never scanned."""
+    states = truth_states(truth, scans)
+    if any(t["state"] == "UNSCANNED_ITEM" and t["final"] is not None for t in states.values()):
+        return False
     inside = defaultdict(Counter)
     for t in states.values():
         if t["final"] is not None:

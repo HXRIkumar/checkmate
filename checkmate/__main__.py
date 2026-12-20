@@ -14,6 +14,8 @@ def describe(event):
         return f"Check {event['unit']} — {event['reason']}"
     if kind == "carry":
         return f"Carried out of view — {event['sku']} (path inferred from the hand)"
+    if kind == "identified":
+        return f"Recognised {event['sku']} — {event['reason']}"
     sku, bag, target = event["sku"], event["bag"], event["target"]
     return {
         "scan": f"Scan {sku} for {target}",
@@ -73,6 +75,7 @@ def main():
     p.add_argument("run", type=Path)
     p.add_argument("source", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--products", type=Path, help='JSON of display names, {"P1": "Body mist"}')
     p = sub.add_parser("score", help="Compare a run to separate labels")
     p.add_argument("run", type=Path)
     p.add_argument("truth", type=Path)
@@ -203,7 +206,8 @@ def main():
         elif args.command == "render":
             from .render import render
 
-            render(args.run, args.source, args.out)
+            products = json.loads(args.products.read_text()) if args.products else None
+            render(args.run, args.source, args.out, products)
             print(f"Rendered {args.out}")
         elif args.command == "batch":
             print(

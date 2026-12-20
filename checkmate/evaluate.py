@@ -340,16 +340,16 @@ def evaluate(
         stage = defaultdict(list)
         for clip in items:
             truth = json.loads((clip["dir"] / "truth.json").read_text())
+            plan = json.loads((clip["dir"] / "plan.json").read_text())
             folder, decided = run_method(method, clip, out, cfg)
-            rows = compare(decided, truth)
+            rows = compare(decided, truth, plan["scans"])
             rows_all += rows
             for r in rows:
                 label = r["truth"] if r["observable"] else "HIDDEN"
                 confusion[(label, r["predicted"])] += 1
                 if not correct(r):
                     failures.append({"method": method, "clip": clip["name"], **r})
-            plan = json.loads((clip["dir"] / "plan.json").read_text())
-            packed_ok = final_packing_correct(truth, plan["orders"])
+            packed_ok = final_packing_correct(truth, plan["orders"], plan["scans"])
             if folder is None:  # scan-only releases whenever the scanned totals match the orders
                 from .ledger import Scan, scan_only
 

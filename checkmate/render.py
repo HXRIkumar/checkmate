@@ -57,17 +57,17 @@ def write(draw, x, y, text, size=22, fill=INK, style="text", limit=1400):
     draw.text((x, y), text, font=face, fill=fill, anchor="lt")
 
 
-def actions(state, last_fix, ms):
+def actions(state, last_fix, ms, name=str, unit_name=str):
     if state["reviews"]:
         return (
             "CHECK BEFORE SEALING",
             GOLD,
-            [f"{r['unit']}  /  {r['reason']}" for r in state["reviews"]],
+            [f"{unit_name(r['unit'])}  /  {r['reason']}" for r in state["reviews"]],
         )
     if state["warnings"]:
         lines = []
         for w in state["warnings"]:
-            sku = w["sku"]
+            sku = name(w["sku"])
             if w["action"] == "return":
                 lines.append(f"Return extra {sku} to the table")
             elif w["action"] == "place":
@@ -80,21 +80,26 @@ def actions(state, last_fix, ms):
         and ms - last_fix["ms"] < 1700
         and last_fix["sku"] in state["contents"][last_fix["bag"]]
     ):
-        return "CORRECTION VERIFIED", GREEN, [f"{last_fix['sku']} confirmed in {last_fix['bag']}"]
+        fixed = f"{name(last_fix['sku'])} confirmed in {last_fix['bag']}"
+        return "CORRECTION VERIFIED", GREEN, [fixed]
     if state["status"] == "verified":
         return "ORDERS MATCH", GREEN, ["Both orders match the visible contents"]
     return "PACKING", MUTED, ["Waiting for a clear, stable placement"]
 
 
 class Overlay:
-    def __init__(self, plan, report):
+    def __init__(self, plan, report, products=None):
         self.plan = plan
         self.report = report
-        self.names = {s["unit"]: s["sku"] for s in plan["scans"]}
+        self.products = products or {}  # SKU -> display name, e.g. {"P2": "Sticky notes"}
+        self.names = {s["unit"]: self.label(s["sku"]) for s in plan["scans"]}
         self.trails = {}
         self.fixes = deque(e for e in report["events"] if e["kind"] == "corrected")
         self.last_fix = None
         self.tracks = {}
+
+    def label(self, sku):
+        return self.products.get(sku, sku)
 
     def _inventory(self, draw, state, bag, top):
         x = 1152
@@ -114,7 +119,7 @@ class Overlay:
             count = contents[sku]
             need = order[sku]
             color = GREEN if count == need else (RED if count > need else MUTED)
-            write(draw, x, top + 95 + i * 37, sku, 23, INK, "bold", 238)
+            write(draw, x, top + 95 + i * 37, self.label(sku), 23, INK, "bold", 238)
             write(draw, x + 277, top + 97 + i * 37, f"{count} / {need}", 21, color, "mono", 108)
 
     def frame(self, image, row):
@@ -203,7 +208,11 @@ class Overlay:
                     write(draw, rect[0] + 3, rect[3] + 3, f"#{t[0]}", 13, "#9FB0AC", "mono")
         self._inventory(draw, state, "A", 102)
         self._inventory(draw, state, "B", 411)
-        title, color, lines = actions(state, self.last_fix, ms)
+
+        def unit_name(unit):
+            return self.names.get(unit, unit)
+
+        title, color, lines = actions(state, self.last_fix, ms, self.label, unit_name)
         draw.line((40, 729, 1560, 729), "#435351", 1)
         write(draw, 40, 767, title, 24, color, "title", 370)
         write(draw, 40, 813, "OBSERVED CONTENTS ONLY", 17, MUTED, "mono")
@@ -214,14 +223,14 @@ class Overlay:
         return canvas
 
 
-def render(run, source, out):
+def render(run, source, out, products=None):
     report = audit(run)
     if report["tracker"] == "none" or digest(source) != report["source_sha256"]:
         raise ValueError("rendering requires the original analysed video")
     if out.suffix.lower() != ".mp4":
         raise ValueError("choose a new .mp4 path")
     plan, _ = read_plan(run / "plan.json")
-    overlay = Overlay(plan, report)
+    overlay = Overlay(plan, report, products)
     tracks = run / "tracks.jsonl.gz"
     if tracks.is_file():
         with gzip.open(tracks, "rt") as f:

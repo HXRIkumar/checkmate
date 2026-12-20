@@ -62,7 +62,15 @@ def live(plan_path, source, cfg=None, seconds=None, quiet=False):
     plan, scans = read_plan(Path(plan_path))
     detector = make_detector(cfg)
     tracker = ByteTracker(**asdict(cfg.tracker))
-    binder = Binder(plan["zones"], plan["pad"], cfg.binding)
+    appearance, names = cfg.appearance()
+    binder = Binder(
+        plan["zones"],
+        plan["pad"],
+        cfg.binding,
+        appearance,
+        recognise=names is not None,
+        names=names,
+    )
     ledger = Ledger(
         plan["orders"],
         plan["zones"],

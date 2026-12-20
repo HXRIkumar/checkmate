@@ -12,7 +12,7 @@ from checkmate.detectors import OnnxDetector, letterbox
 from checkmate.evaluate import wilson
 from checkmate.ledger import Scan
 from checkmate.schema import HAND, PACKAGE, TrackState
-from checkmate.verdict import compare, truth_states, verdicts
+from checkmate.verdict import compare, final_packing_correct, truth_states, verdicts
 
 ZONES = {"A": (0.04, 0.06, 0.46, 0.62), "B": (0.54, 0.06, 0.96, 0.62)}
 PAD = (0.33, 0.65, 0.67, 0.98)
@@ -131,6 +131,49 @@ class BindingTest(unittest.TestCase):
             _, issues = self.binder.step(ms, frame(), [track(5, IN_B)])
         self.assertIn(("scene-B", True), {(i.unit, i.persistent) for i in issues})
         self.assertEqual([r["kind"] for r in self.binder.log], ["unscanned_item"])
+
+    def test_a_unit_lets_go_of_a_track_that_moved_to_another_product(self):
+        # Catalogue identity with two products told apart by position: P1 left, P6 right.
+        def product(_frame, box):
+            return np.array([1.0, 0.0]) if box[0] < 0.5 else np.array([0.0, 1.0])
+
+        names = ["P1", "P6"]
+        binder = Binder(ZONES, PAD, CFG, (product, lambda a, b: float(a @ b)), True, names)
+        binder.step(0, frame(), [track(1, ON_PAD)], [Scan("u1", "P1", "A")])
+        for ms in range(33, 500, 33):
+            obs, _ = binder.step(ms, frame(), [track(1, IN_A)])
+        self.assertTrue(obs[0].identified)
+        # The tracker moves track 1 onto a new packet; the real P1 comes back as track 2.
+        for ms in range(500, 1700, 33):
+            binder.step(ms, frame(), [track(1, IN_B), track(2, IN_A)])
+        kinds = [r["kind"] for r in binder.log]
+        self.assertIn("identity_mismatch", kinds)
+        self.assertEqual(binder.units["u1"].track, 2)
+        self.assertEqual(binder.log[kinds.index("identity_mismatch")]["looks_like"], "P6")
+
+    def test_unscanned_alarm_waits_until_every_scanned_copy_is_accounted_for(self):
+        # Two products told apart by position: P4 in the left half, P6 in the right half.
+        def product(_frame, box):
+            return np.array([1.0, 0.0]) if box[0] < 0.5 else np.array([0.0, 1.0])
+
+        pair = (product, lambda a, b: float(a @ b))
+        left, beside = (0.1, 0.25, 0.2, 0.35), (0.3, 0.25, 0.4, 0.35)
+        # u1 is scanned, then hidden for good; a P4 settles in A: it is probably u1, no alarm.
+        binder = Binder(ZONES, PAD, CFG, pair, True, ["P4", "P6"])
+        binder.step(0, frame(), [track(1, ON_PAD)], [Scan("u1", "P4", "A")])
+        binder.units["u1"].last = None  # nowhere near: only recognition can claim the packet
+        for ms in range(33, 1500, 33):
+            binder.step(ms, frame(), [track(2, left)])
+        self.assertNotIn("unscanned_item", [r["kind"] for r in binder.log])
+        # u1 lies in A for all to see; a second P4 settles beside it: that one was never scanned.
+        binder = Binder(ZONES, PAD, CFG, pair, True, ["P4", "P6"])
+        binder.step(0, frame(), [track(1, ON_PAD)], [Scan("u1", "P4", "A")])
+        for ms in range(33, 600, 33):
+            binder.step(ms, frame(), [track(1, left)])
+        for ms in range(600, 2200, 33):
+            binder.step(ms, frame(), [track(1, left), track(2, beside)])
+        alarms = [r for r in binder.log if r["kind"] == "unscanned_item"]
+        self.assertEqual([(a["track"], a["looks_like"]) for a in alarms], [(2, "P4")])
 
     def test_carried_packet_hides_the_resting_one_it_passes_over(self):
         red, blue = (0, 0, 255), (255, 0, 0)
@@ -254,6 +297,37 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(states[("X", "unknown")]["state"], "UNSCANNED_ITEM")
         rows = compare({"decisions": []}, truth)
         self.assertTrue(all(r["predicted"] == "MISSING" for r in rows))
+
+    def test_a_product_never_scanned_expects_the_unscanned_alarm_in_its_bag(self):
+        truth = {
+            "events": [
+                {"kind": "place", "ms": 1, "sku": "P1", "bag": "A", "target": "A"},
+                {"kind": "place", "ms": 2, "sku": "P5", "bag": "B", "target": "B"},
+            ]
+        }
+        scans = [{"ms": 0, "unit": "u1", "sku": "P1", "target": "A"}]
+        alarm = {"sku": "?", "expected": "unknown", "state": "UNSCANNED_ITEM", "reason": ""}
+        decided = {
+            "decisions": [
+                {
+                    "unit": "u1",
+                    "sku": "P1",
+                    "expected": "A",
+                    "state": "VERIFIED_CORRECT",
+                    "reason": "",
+                },
+                {**alarm, "unit": "track-9", "observed": "A"},
+                {**alarm, "unit": "track-4", "observed": "B"},
+            ]
+        }
+        rows = compare(decided, truth, scans)
+        p5 = next(r for r in rows if r["sku"] == "P5")
+        self.assertEqual((p5["truth"], p5["predicted"]), ("UNSCANNED_ITEM", "UNSCANNED_ITEM"))
+        self.assertEqual([r["unit"] for r in rows if r["truth"] == "NONE"], ["track-9"])
+        orders = {"A": ["P1"], "B": ["P5"]}
+        self.assertFalse(final_packing_correct(truth, orders, scans))
+        scans.append({"ms": 0, "unit": "u2", "sku": "P5", "target": "B"})
+        self.assertTrue(final_packing_correct(truth, orders, scans))
 
 
 class ReviewFindingsTest(unittest.TestCase):
