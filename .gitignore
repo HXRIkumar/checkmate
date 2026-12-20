@@ -1,6 +1,8 @@
-# Keep the project private. Only source, general notes and named fixtures are eligible.
+# Everything is ignored unless listed: recordings, labels, models and results never get committed.
 /*
 !/.gitignore
+!/.github/
+!/LICENSE
 !/.python-version
 !/README.md
 !/requirements.txt
@@ -57,3 +59,4 @@
 /tools/*
 !/tools/*.html
 !/tools/*.py
+!/tools/*.sh
