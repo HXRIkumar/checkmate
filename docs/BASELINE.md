@@ -1,11 +1,13 @@
 # CHECKMATE classical baseline (16 Dec 2026 checkpoint, preserved)
 
+> **Kept as written on 16 Dec 2026, before any real recording existed. Real-footage results came later: [REAL_RESULTS.md](REAL_RESULTS.md).**
+
 A packer scans six correct products for two orders. One product from A lands in B and one from B lands in A. Both scan lists and both counts still match. Can one overhead camera point to the two misplaced products and verify that the packer fixed them before sealing?
 
 **Current checkpoint · 16 December 2026**  
-The local offline baseline is runnable. It has passed controlled software and pixel tests. **Zero real packing sessions have been evaluated.** The next input is [one short phone recording](CAPTURE.md). Keep it in [private/dev](../private/dev/).
+The local offline baseline is runnable. It has passed controlled software and pixel tests. **Zero real packing sessions have been evaluated.** The next input is [one short phone recording](CAPTURE.md). Keep it in private/dev (kept locally).
 
-[Watch the clearly simulated demonstration](../private/demo/CHECKMATE-simulated-demo.mp4) · [Migration and connections](MIGRATION.md) · [Measured results and limits](RESULTS.md) · [Recording guide](CAPTURE.md) · [Video workflow and evaluation](EVALUATE.md)
+Watch the clearly simulated demonstration (kept locally) · [Measured results and limits](RESULTS.md) · [Recording guide](CAPTURE.md) · [Video workflow and evaluation](EVALUATE.md)
 
 ## Try the simulated swap
 
@@ -17,7 +19,7 @@ Run from this folder. The lightweight environment is installed here. Each run wr
 .venv/bin/python -m checkmate score private/results/my-replay examples/swap.truth.json
 ```
 
-The [saved trace report](../private/results/09-swap/report.json) and [score](../private/results/09-swap/score.json) show what the packer would see in the scripted example.
+The saved trace report (kept locally) and score (kept locally) show what the packer would see in the scripted example.
 
 | Video clock | Observed event or instruction |
 | --- | --- |
@@ -44,7 +46,7 @@ The visual baseline assumes a stable camera, shallow boxes and separated package
 
 Keep scans as the SKU source. In the [public photo pilot](RECOGNITION.md), DINOv2 made 87 errors in 168 forced choices. In a [separate exploratory comparison](OCR.md), reading the print helped some known variants and accepted more unknown products. Neither model can clear a warning. Both experiments use separate optional tools.
 
-Keep the original goals and market evidence in [the handoff](../../Transfer/Ideas.md). The reference [AETHER](../../README.md) and [Sightline](../../runs/field/iteration-04/) files remain in the parent workspace. The current decision is to collect real packing evidence before trying hand pose, masks, a second view, DINOv3, a vision-language model, fine-tuning or GPU optimization. Compare one change at a time against the same frozen baseline.
+Keep the original goals and market evidence in the handoff. The reference AETHER and Sightline files remain in the parent workspace. The current decision is to collect real packing evidence before trying hand pose, masks, a second view, DINOv3, a vision-language model, fine-tuning or GPU optimization. Compare one change at a time against the same frozen baseline.
 
 ## Run the checks
 
