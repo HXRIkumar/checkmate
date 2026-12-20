@@ -1,33 +1,61 @@
-# CHECKMATE — visual verification of scan-to-bag packing
+<div align="center">
 
-**A barcode scan proves an item was scanned. It does not prove where the item went.** A packer
-filling two orders at once can scan every product correctly and still drop one into the wrong
-box; scan counts match, the mistake ships. CHECKMATE watches the packing table with one overhead
-camera and answers, for every scanned item:
+# CHECKMATE
 
-> *Did the product that was scanned visibly end up in the box its order expects — and if not, was
-> the mistake visibly corrected before sealing?*
+**A scan proves an item was picked. Nothing proves it went into the right customer's bag.**<br>
+CHECKMATE is an overhead camera that does.
 
-![Real test clip: two products go into the wrong boxes, the alarm names them, both fixes are verified](docs/assets/demo-real.gif)
+[![tests](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml/badge.svg)](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
+![ONNX Runtime](https://img.shields.io/badge/runtime-ONNX-005CED?logo=onnx&logoColor=white)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-2ea44f)](LICENSE)
 
-<sub>**Real footage, locked test clip** (never used for training or tuning). Green = the right
-product in the right box, red = wrong box, gold = check, dotted = hand. Evidence video rendered
-from an audited run by `checkmate render`.</sub>
+[Results](#results-on-real-footage) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Limitations](#limitations-read-before-trusting-a-number) · [The problem](docs/PROBLEM.md)
 
-> [!IMPORTANT]
-> **Status — works on real footage from one packing station; not yet shown across stores.**
-> On a locked test session it had never seen (6 clips, 31 items), it decided **28/31 items
-> correctly**, caught **3/3** products put in the wrong box (the simulator-tuned version: 0/3)
-> and verified both corrections, with no wrong-box alarm on a correct order.
-> One table, one packer, seven products, and labels made by AI agents (two independent passes
-> agreed on all 65 test events). Details and limits: [docs/REAL_RESULTS.md](docs/REAL_RESULTS.md).
+<img src="docs/assets/demo-real.gif" width="800" alt="Real test clip: two products go into the wrong boxes, the alarm names them, and both fixes are verified">
+
+<sub>Real footage the system never trained on. Two products go into the wrong boxes; CHECKMATE names each one, says where it belongs, and confirms the fix.</sub>
+
+</div>
+
+## The problem
+
+A packer fills two orders at once. Every barcode is scanned correctly, but one packet lands in the
+neighbour's bag. The scan counts still match, so the mistake ships: one customer is missing an item
+and another has a stranger's.
+
+CHECKMATE watches the packing table and answers one question for every scanned item:
+
+> *Did this product visibly end up in the box its order expects, and if not, was the mistake
+> visibly corrected before sealing?*
+
+Why this matters in quick commerce, with sources: [docs/PROBLEM.md](docs/PROBLEM.md).
+
+## What it catches
+
+| Item in the wrong box | Item nobody scanned |
+| :---: | :---: |
+| <img src="docs/assets/demo-wrong-box.gif" width="400" alt="Body mist is placed in box B and the system says: move body mist from B to A"> | <img src="docs/assets/demo-unscanned.gif" width="400" alt="A sweet box that was never scanned is placed in box B and the system says: check before sealing"> |
+| "Move Body mist from B to A" | "Possible unscanned item in B" |
+
+<details>
+<summary><b>Six key moments, including two it got wrong</b></summary>
+<br>
+
+![Four catches and two mistakes on the test clips](docs/assets/key-moments.jpg)
+
+Frames from the current version (real-v2) on the test clips. The two mistakes are false "unscanned
+item" alarms: a tilted pack of sticky notes detected in two parts, and a milk biscuit packet the
+system lost sight of.
+
+</details>
 
 ## Results on real footage
 
-Locked test, run once ([full report](docs/REAL_RESULTS.md)). Scan counting is what most packing
-desks rely on today; "before" is this project's system as tuned in simulation.
+Locked test: 6 clips, 31 items, run once on a system frozen beforehand ([full report](docs/REAL_RESULTS.md)).
+Scan counting is the baseline; "before" is this project's own system when it was tuned only in simulation.
 
-| 6 test clips, 31 items | Scan counts only | Before (simulator-tuned) | **CHECKMATE, real-v1** |
+| 6 test clips, 31 items | Scan counts only | Before (simulator-tuned) | **CHECKMATE** |
 | --- | ---: | ---: | ---: |
 | Items decided correctly | 27/31 | 1/31 | **28/31** |
 | Products in the wrong box, caught | 0/3 | 0/3 | **3/3** |
@@ -38,34 +66,27 @@ desks rely on today; "before" is this project's system as tuned in simulation.
 | Product on the scan pad named correctly (1 photo each) | - | - | **30/30** |
 | Alarm after the mistake (median) | - | - | **433 ms** |
 
-¹ it blocked every clip, right or wrong. The one correct order held back by real-v1 was a false
-"unscanned item" alarm: the sticky-note pack was detected in two parts.
+¹ it blocked every clip, right or wrong.
 
-**Since then: real-v2** fixes the errors left on the practice clips (55/55 items, 6/6 correct orders
-released) and runs at 42.8 fps instead of 29.3. Run on the same test clips as a *second look*, it decided
-30/31 items correctly; one correct order is still held back by the same false alarm. Those clips had
-been used before, so the locked 28/31 remains the result to quote.
+> [!IMPORTANT]
+> This is one table, one packer, seven products and six test clips. It shows the approach works on
+> this station, not that it works in every store. The labels were made by AI (two independent passes
+> agreed on all 65 test events) and no person has reviewed them yet.
 
-How the test was kept honest: the phone was taken down and re-mounted for the test session; its
-labels were written twice, independently, and their hashes committed **before any model saw those
-clips** ([docs/REAL_FOOTAGE.md](docs/REAL_FOOTAGE.md)); every design decision used the practice
-session only; the frozen system ran on the test clips exactly once.
+**How the test was kept honest.** The phone was taken down and re-mounted for the test session. Its
+labels were written twice, independently, and their hashes committed
+[before any model saw those clips](docs/REAL_FOOTAGE.md). Design decisions used the practice clips only.
 
-**What moved it, on the 10 practice clips** (same 55 scanned items throughout):
+**The current version, real-v2,** also fixes the errors left on the practice clips and runs at 42.8 fps
+instead of 29.3. A second look at the same test clips gave 30/31, but those clips were no longer unseen,
+so 28/31 stays the result to quote.
 
-| Step | Items decided correctly | Correct orders released |
-| --- | ---: | ---: |
-| Detector and logic tuned in simulation | 0/55 | 0/7 |
-| Detector fine-tuned on 783 auto-labelled real frames | 11/55 | 0/7 |
-| A product hidden in the hand is followed to where the hand lets go | 24/55 | 0/7 |
-| Identity = which catalogue product (DINOv2, one photo each) | 29/55 | 0/7 |
-| Recognising the product re-links its path after the carry | 48/55 | 4/7 |
-| A track that silently jumped to another product is let go | 53/55 | 4/6 ¹ |
-| Recognised packets link at once; alarms only for unaccounted items; labels repaired (real-v1) | 54/55 | 5/6 |
-| One box per split pack; stolen tracks released while packets touch (real-v2) | **55/55** | **6/6** |
+### From 0 to 55
 
-¹ from here an item that was never scanned counts as an error the system must flag, so one clip
-moved from "correct" to "must be blocked".
+The simulator-tuned system got 0 of 55 items right on the first real practice clips. Each step below
+came from tracing a wrong decision back to its cause.
+
+<img src="docs/assets/progress.png" width="800" alt="Practice items decided correctly after each step: 0, 11, 24, 29, 48, 53, 54, 55 of 55">
 
 ## How it works
 
@@ -94,7 +115,56 @@ Every scanned item ends in exactly one state, with timestamps and a reason:
 | `SCAN_NOT_ASSOCIATED` | A scan that could not be tied to exactly one product |
 | `UNCERTAIN` | The camera did not see enough — **never forced into right or wrong** |
 
-## From phone footage to a working system
+## Quick start
+
+Runs on a fresh clone, with no camera, model or download beyond the Python packages:
+
+```sh
+git clone https://github.com/HXRIkumar/checkmate.git && cd checkmate
+uv venv --python 3.12 .venv
+uv pip install -r requirements-dev.txt
+.venv/bin/python -m checkmate demo --out private/demo-run   # simulated clip → audited run → evidence video
+.venv/bin/python -m unittest discover -s tests              # 86 tests
+```
+
+<details>
+<summary><b>With your own footage</b></summary>
+<br>
+
+Recordings and trained models are not in this repository, so these need your own:
+
+```sh
+.venv/bin/python -m checkmate evaluate private/dev --split dev \
+    --methods scan-only,learned --config configs/real-v2.toml --out private/results/my-run
+.venv/bin/python -m checkmate audit private/results/my-run/runs/learned/CLIP --source CLIP.mp4
+.venv/bin/python -m checkmate render private/results/my-run/runs/learned/CLIP CLIP.mp4 \
+    --products configs/products.json --out evidence.mp4
+.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v2.toml   # camera
+```
+
+Record by [docs/RECORDING_PLAN.md](docs/RECORDING_PLAN.md), ingest with `tools/ingest_footage.py`,
+label events with [`tools/annotator.html`](docs/ANNOTATE.md), and put one photo per product in the
+catalogue folder. Every training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
+
+</details>
+
+## Engineering highlights
+
+- **One causal, audited decision core.** Simulated and real runs, classical and learned trackers
+  all feed the same ledger; `audit` replays every decision from the stored evidence, and every
+  re-link by recognition is its own audited event.
+- **Identity by catalogue, not by tracking.** One photo per product is enough for DINOv2-small
+  (computed on the CPU, only when needed): 30/30 products named correctly
+  on the locked test, from one photo each. Adding a product means
+  adding a photo, not retraining.
+- **Detectors compared on real held-out photos** (below); RF-DETR and the NMS-free YOLO26 drop
+  into the same pipeline through one adapter interface (`checkmate/detectors.py`).
+- **Built on a free GPU and a laptop:** Colab's free T4 when it was available, the Mac's GPU
+  otherwise; no paid compute.
+
+<details>
+<summary><b>From phone footage to a working system: how the training data was made</b></summary>
+<br>
 
 ```mermaid
 flowchart LR
@@ -116,30 +186,11 @@ flowchart LR
 - **The tracker lies quietly:** ByteTrack twice moved a product's track onto the one that landed
   beside it, without ever losing it. Only recognising the product reveals that.
 
-## Engineering highlights
+</details>
 
-- **One causal, audited decision core.** Simulated and real runs, classical and learned trackers
-  all feed the same ledger; `audit` replays every decision from the stored evidence, and every
-  re-link by recognition is its own audited event.
-- **Identity by catalogue, not by tracking.** One photo per product is enough for DINOv2-small
-  (computed on the CPU, only when needed): 30/30 products named correctly
-  on the locked test, from one photo each. Adding a product means
-  adding a photo, not retraining.
-- **Detectors compared on real held-out photos** (below); RF-DETR and the NMS-free YOLO26 drop
-  into the same pipeline through one adapter interface (`checkmate/detectors.py`).
-- **Built on a free GPU and a laptop:** Colab's free T4 when it was available, the Mac's GPU
-  otherwise; no paid compute.
-
-## Earlier results, in simulation
-
-The system was designed on procedurally generated clips with exact labels; each version was
-frozen and run once on a split it had never seen. On its last locked split (20 clips, 117 items),
-v1.3 blocked 8/8 wrong orders, released 9/12 correct ones and decided 113/116 items correctly,
-where scan counts alone blocked 0/8. The same system scored 0/55 on the first real practice
-clips, which is why the real-footage work above exists. Details:
-[docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
-
-## Perception on real held-out photos
+<details>
+<summary><b>Detectors compared on real held-out photos</b></summary>
+<br>
 
 Every detector is also scored on two public real benchmarks it never trained on: 400 overhead
 checkout scenes (2,898 products, RPC validation split) and 400 photos of 220 people whose hands
@@ -159,7 +210,11 @@ with it (v6 and everything fine-tuned from it) are too. On the real packing came
 only half the products: good scores on public photos did not transfer to a cardboard tray.
 History, including two partial-label shortcuts: [docs/MODEL.md](docs/MODEL.md).
 
-## Speed
+</details>
+
+<details>
+<summary><b>Speed on a MacBook and a free Colab GPU</b></summary>
+<br>
 
 Detector at 3×384×640, batch 1 (conditions and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
 
@@ -176,24 +231,20 @@ one real clip, four alternating runs each). That is faster than a 30 fps camera 
 frame in which several packets are recognised can still take over 50 ms
 ([details](docs/REAL_RESULTS.md#5-speed)).
 
-## Quick start
+</details>
 
-```sh
-# environment (Python 3.12): uv venv --python 3.12 .venv && uv pip install -r requirements-dev.txt
-.venv/bin/python -m checkmate demo --out private/demo-run            # SIMULATED clip → evidence video
-.venv/bin/python -m checkmate evaluate private/dev --split dev \
-    --methods scan-only,learned --config configs/real-v2.toml --out private/results/my-run
-.venv/bin/python -m checkmate audit private/results/my-run/runs/learned/CLIP --source CLIP.mp4
-.venv/bin/python -m checkmate render private/results/my-run/runs/learned/CLIP CLIP.mp4 \
-    --products configs/products.json --out evidence.mp4
-.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v2.toml   # camera
-.venv/bin/python -m unittest discover -s tests                        # 86 tests
-```
+<details>
+<summary><b>Earlier results, in simulation</b></summary>
+<br>
 
-Your own footage: record by [docs/RECORDING_PLAN.md](docs/RECORDING_PLAN.md), ingest with
-`tools/ingest_footage.py`, label events with [`tools/annotator.html`](docs/ANNOTATE.md), put one
-photo per product in the catalogue folder, and run `evaluate`. Models are git-ignored; every
-training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
+The system was designed on procedurally generated clips with exact labels; each version was
+frozen and run once on a split it had never seen. On its last locked split (20 clips, 117 items),
+v1.3 blocked 8/8 wrong orders, released 9/12 correct ones and decided 113/116 items correctly,
+where scan counts alone blocked 0/8. The same system scored 0/55 on the first real practice
+clips, which is why the real-footage work above exists. Details:
+[docs/SIMULATED_RESULTS.md](docs/SIMULATED_RESULTS.md).
+
+</details>
 
 ## Limitations (read before trusting a number)
 
@@ -203,7 +254,8 @@ training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
 - **AI-made labels.** Events and training boxes were labelled by AI agents. The test labels were
   made twice, independently, and agree on all 65 events; no person has reviewed them yet.
 - **The scan feed is a file** with the time and product of each scan (what a scanner logs), not
-  scanner hardware. `checkmate live` runs on a camera but was not measured with one.
+  scanner hardware. `checkmate live` kept up with a recorded clip
+  played at normal speed; it has not been tried with a camera yet.
 - **One overhead view cannot see depth.** Release is inferred from a clear hand plus stillness
   inside the box. A packet fully covered by a later one is not visible, so its order cannot be
   verified at the end (the system holds the seal). See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
@@ -212,6 +264,10 @@ training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
 - **Seven catalogue products.** Recognition among hundreds of lookalikes is not tested.
 
 ## Repository map
+
+<details>
+<summary><b>What is where</b></summary>
+<br>
 
 | Path | What |
 | --- | --- |
@@ -228,7 +284,14 @@ training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
 | `training/*_probe.py`, `bench_*.py` | Public-photo benchmarks and hardware benchmarks |
 | `tests/` | Unit, integration and end-to-end tests (incl. audit replay of a simulated clip) |
 | `docs/` | [Real results](docs/REAL_RESULTS.md) · [Real footage protocol](docs/REAL_FOOTAGE.md) · [Assessment](docs/ASSESSMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Recording plan](docs/RECORDING_PLAN.md) · [Annotate](docs/ANNOTATE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
-| `PROGRESS.md` | Work log, decisions and open questions |
+
+</details>
 
 Private recordings, labels, models and results live under `private/`, `data/` and `models/`
 and are never committed.
+
+## Licence
+
+The code is [MIT](LICENSE). Trained models are not included. Some training scripts use
+[Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0) and the RPC dataset
+(CC BY-NC-SA 4.0, non-commercial); their own terms apply to what you build with them.
