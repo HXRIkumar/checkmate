@@ -235,7 +235,12 @@ class Binder:
                     continue
             else:
                 unit.doubt_since = None
-            if self.recognise and not touching and self._shows_another(ms, frame, unit, t):
+            # While packets touch, a crop may show the neighbour reaching into the box; the
+            # catalogue check then runs only if the product it shows is not accounted for.
+            check = self.recognise and (
+                not touching or not self._accounted(ms, frame, t, packages, unit)
+            )
+            if check and self._shows_another(ms, frame, unit, t):
                 continue
             if t.score < cfg.min_score:
                 # A faint box (e.g. a packet under fingers) is weak evidence of position, not
@@ -301,6 +306,29 @@ class Binder:
         unit.last = unit.confirmed or unit.last
         unit.last_ms = ms
         return True
+
+    def _accounted(self, ms, frame, t, packages, owner):
+        """Is the product that track `t` shows visible on the own track of a unit of that product?
+
+        Asked only while `t` touches another packet. If so, the other product inside this box is
+        the neighbour itself, not a packet the tracker moved this track onto, and the unit keeps
+        its track. A product whose unit is missing or sits on a track that shows something else
+        (a stolen or swapped track), or that nobody scanned, is not accounted for.
+        """
+        sig = self._sig(ms, frame, t)
+        if sig is None or float(np.max(sig)) < 0.8:
+            return True  # no confident opinion: nothing to act on
+        for u in self.units.values():
+            if u is owner or u.bound_ms is None:
+                continue
+            if self.similarity(u.sig, sig) < self.cfg.rebind_similarity:
+                continue
+            own = packages.get(u.track) if u.track is not None else None
+            if own is None or not own.matched:
+                continue
+            if self.similarity(u.sig, self._sig(ms, frame, own)) >= self.cfg.verify_similarity:
+                return True
+        return False
 
     def _looks(self, sig):
         if self.names is None or sig is None or float(np.max(sig)) < 0.8:

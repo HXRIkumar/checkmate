@@ -41,6 +41,11 @@ desks rely on today; "before" is this project's system as tuned in simulation.
 ¹ it blocked every clip, right or wrong. The one correct order held back by real-v1 was a false
 "unscanned item" alarm: the sticky-note pack was detected in two parts.
 
+**Since then: real-v2** fixes the errors left on the practice clips (55/55 items, 6/6 correct orders
+released) and runs at 42.8 fps instead of 29.3. Run on the same test clips as a *second look*, it decided
+30/31 items correctly; one correct order is still held back by the same false alarm. Those clips had
+been used before, so the locked 28/31 remains the result to quote.
+
 How the test was kept honest: the phone was taken down and re-mounted for the test session; its
 labels were written twice, independently, and their hashes committed **before any model saw those
 clips** ([docs/REAL_FOOTAGE.md](docs/REAL_FOOTAGE.md)); every design decision used the practice
@@ -56,7 +61,8 @@ session only; the frozen system ran on the test clips exactly once.
 | Identity = which catalogue product (DINOv2, one photo each) | 29/55 | 0/7 |
 | Recognising the product re-links its path after the carry | 48/55 | 4/7 |
 | A track that silently jumped to another product is let go | 53/55 | 4/6 ¹ |
-| Recognised packets link at once; alarms only for unaccounted items; labels repaired | **54/55** | **5/6** |
+| Recognised packets link at once; alarms only for unaccounted items; labels repaired (real-v1) | 54/55 | 5/6 |
+| One box per split pack; stolen tracks released while packets touch (real-v2) | **55/55** | **6/6** |
 
 ¹ from here an item that was never scanned counts as an error the system must flag, so one clip
 moved from "correct" to "must be blocked".
@@ -116,7 +122,7 @@ flowchart LR
   all feed the same ledger; `audit` replays every decision from the stored evidence, and every
   re-link by recognition is its own audited event.
 - **Identity by catalogue, not by tracking.** One photo per product is enough for DINOv2-small
-  (27 ms per crop on the CPU, computed only when needed): 30/30 products named correctly
+  (computed on the CPU, only when needed): 30/30 products named correctly
   on the locked test, from one photo each. Adding a product means
   adding a photo, not retraining.
 - **Detectors compared on real held-out photos** (below); RF-DETR and the NMS-free YOLO26 drop
@@ -165,10 +171,10 @@ Detector at 3×384×640, batch 1 (conditions and caveats: [docs/BENCHMARKS.md](d
 | Apple M4 CPU | ONNX Runtime FP32 / INT8 | 24–64 ms (load-dependent) | INT8 2.3× FP32 at batch 8 |
 | Tesla T4 (Colab free) | ONNX Runtime CUDA FP32 | 4.0 ms | 249 img/s (PyTorch FP16 b32: 749) |
 
-**End to end with product recognition on the M4 MacBook: 22.6 frames per second** (one real clip,
-the Mac's background sync running), so not yet real time for a 30 fps camera. The detector takes
-4.6 ms per frame; recognition, at 27 ms per crop, is the part to speed up. Without recognition
-the simulator system ran at 71 fps.
+**End to end with product recognition on the M4 MacBook: 42.8 frames per second** (real-v1: 29.3;
+one real clip, four alternating runs each). That is faster than a 30 fps camera on average; a
+frame in which several packets are recognised can still take over 50 ms
+([details](docs/REAL_RESULTS.md#5-speed)).
 
 ## Quick start
 
@@ -176,12 +182,12 @@ the simulator system ran at 71 fps.
 # environment (Python 3.12): uv venv --python 3.12 .venv && uv pip install -r requirements-dev.txt
 .venv/bin/python -m checkmate demo --out private/demo-run            # SIMULATED clip → evidence video
 .venv/bin/python -m checkmate evaluate private/dev --split dev \
-    --methods scan-only,learned --config configs/real-v1.toml --out private/results/my-run
+    --methods scan-only,learned --config configs/real-v2.toml --out private/results/my-run
 .venv/bin/python -m checkmate audit private/results/my-run/runs/learned/CLIP --source CLIP.mp4
 .venv/bin/python -m checkmate render private/results/my-run/runs/learned/CLIP CLIP.mp4 \
     --products configs/products.json --out evidence.mp4
-.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v1.toml   # camera
-.venv/bin/python -m unittest discover -s tests                        # 75 tests
+.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v2.toml   # camera
+.venv/bin/python -m unittest discover -s tests                        # 86 tests
 ```
 
 Your own footage: record by [docs/RECORDING_PLAN.md](docs/RECORDING_PLAN.md), ingest with
@@ -211,6 +217,7 @@ training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
 | --- | --- |
 | `checkmate/` | Library and CLI (`python -m checkmate …`) — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | `checkmate/appearance.py` | Product recognition: DINOv2 embeddings against one photo per product |
+| `configs/real-v2.toml` | The current system for real footage |
 | `configs/real-v1.toml` | The frozen system used for the locked test on real footage |
 | `tools/ingest_footage.py`, `contact_sheet.py`, `write_labels.py` | Phone footage → prepared clips → reviewable labels |
 | `tools/run_locked_test.sh` | The single locked run on the test session (refuses to run twice) |

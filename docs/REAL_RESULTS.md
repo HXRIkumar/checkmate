@@ -38,6 +38,30 @@ The four errors, as they are:
   anyway: P1 was left in B and that was caught.
 - `s2-extra`: the sticky notes were uncertain at the end; the clip was rightly blocked anyway.
 
+### Second look: real-v2 on the same test clips (19 Dec, evening)
+
+**Not a fresh test.** These six clips had already been used once, and the errors above were known
+when real-v2 was built. Its changes were developed and checked on practice clips only, the label
+hashes were unchanged, and it ran on the test clips once (tag `real-frozen-v2`,
+`configs/real-v2.toml`). The headline result stays the locked 28/31; new footage is needed for
+another unbiased number.
+
+| | Locked test, real-v1 | Second look, real-v2 |
+| --- | ---: | ---: |
+| Items decided correctly | 28/31 [75-97%] | 30/31 [84-99%] |
+| Items decided wrongly | 2 | 2 |
+| Products put in the wrong box, caught | 3/3 | 3/3 |
+| Corrections recognised and verified | 2/2 | 2/2 |
+| Wrongly packed clips blocked | 3/3 | 3/3 |
+| Correctly packed clips released | 2/3 | 2/3 |
+| Clean orders with a wrong-box or extra alarm | 0/5 | 0/5 |
+| Interaction F1 | 0.94 | 0.97 |
+| Alarm after the mistake, median / p95 | 433 / 523 ms | 433 / 523 ms |
+
+Still wrong: the false "unscanned item" alarm on the sticky notes in `s2-clean-2`, which holds back
+a correct order, and the milk biscuit in `s2-wrong-left` (uncertain, plus a false unscanned
+alarm). They were left alone: fixing them from these clips would use up the test.
+
 ## 2. What changed the decisions: practice clips (session 1)
 
 10 scripted clips: clean x2, swap-and-fix, take-out-and-return, extra item, missed scan, two at
@@ -54,6 +78,7 @@ extra item, an item never scanned, a product carried hidden into the wrong box, 
 | + lets go of a track showing another product | 53/55 | 7 | 4/6 | 4/4 | 3/3 | 0/13 |
 | R4 detector + immediate re-link of a recognised packet | 53/55 | **0** | 5/6 | 4/4 | 3/3 | 0/13 |
 | **R5 detector + alarm only when every scanned copy is accounted for (frozen: `configs/real-v1.toml`)** | **54/55** | 1 | 5/6 | 4/4 | 3/3 | 0/13 |
+| **+ one box per split pack, stolen tracks released while packets touch (`configs/real-v2.toml`)** | **55/55** | **0** | **6/6** | 4/4 | 3/3 | 0/13 |
 
 ¹ scored before the evaluator counted an item that was never scanned as an expected
 "unscanned item" (it concerns only the missed-scan clip, which then counted as packed
@@ -76,6 +101,16 @@ What each step fixed, in order:
    packet that landed beside it. A unit whose track shows another product for 400 ms lets go.
 6. **The re-link race.** The re-link searched near the last sighting; a hand crosses the table
    faster. A newly appeared, recognised packet now links at once (removed 5 of 5 false alarms).
+7. **One product, one box (real-v2).** The sticky-note pack was still found as card and notes when
+   it lay at an angle. A package box that contains others now absorbs them, and the best part
+   counts as a second vote for the whole. On 222 labelled frames of the turned pack, "only half
+   found" fell from 62 to 6 and "whole pack found" rose from 111 to 205; other products lost
+   stayed at 13 of 4,645. (These counts were taken before the second vote was added.)
+8. **Stolen tracks while packets touch (real-v2).** The check in step 5 was off while packets
+   touched. It now runs there too, unless the product it sees is already accounted for.
+
+55/55 is on clips the system was tuned on: it shows no known practice error is left, not how it
+will do on new footage.
 
 ## 3. Detector rounds
 
@@ -121,11 +156,26 @@ named correctly in **30/30** from one photo per product (27/30 for the colour hi
 
 ## 5. Speed
 
-Measured alone on the M4 MacBook, practice clip `s1-clean-1` (1,230 frames), with the Mac's own
-background sync running: **22.6 frames per second** end to end, not yet real time for a 30 fps
-camera. Per frame on average: video decoding 10.9 ms, detector 4.6 ms (Core ML), tracking 0.4 ms,
-binding with product recognition 27 ms (p95 87 ms). Recognition (27 ms per crop, refreshed at
-most every 400 ms per packet) is the part to speed up first.
+End to end on the M4 MacBook, practice clip `s1-clean-1` (1,230 frames), four runs each with the
+two versions taking turns; iCloud sync was running, so the machine was not idle. Medians:
+
+| Per frame | real-v1 | real-v2 |
+| --- | ---: | ---: |
+| **Frames per second** (range of the runs) | 29.3 (28.2-31.3) | **42.8** (41.0-43.6) |
+| Video decoding | 8.4 ms | 2.3 ms |
+| Detector (Core ML) | 3.7 ms | 4.1 ms |
+| Binding with product recognition, mean / p95 | 20.8 / 68.4 ms | 15.5 / 50.1 ms |
+| Latency after decoding, mean / p95 | 25.5 / 73.2 ms | 20.9 / 55.6 ms |
+
+On average that is faster than a 30 fps camera. Single frames are not: when several packets are
+recognised in one frame it can take over 50 ms, and those frames queue briefly. The same v1 clip
+measured 22.6 fps on a busier machine that morning, so compare only numbers taken together.
+
+- Decoding uses several threads; a test pins the pixels to a single-threaded decode.
+- The recogniser is a leaner export of the same network (position embeddings fixed at export, last
+  block computed for one token only) and matches PyTorch to 3e-5.
+- Tried and rejected: a 168 px recogniser. It was as accurate on 165 single crops and reached
+  51.7 fps, but was less sure after a hand hid a packet and missed a wrong placement in `s1-hidden`.
 
 ## Limits of these numbers
 

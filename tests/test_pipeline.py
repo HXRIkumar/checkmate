@@ -10,7 +10,7 @@ from checkmate import config
 from checkmate.binding import Binder
 from checkmate.detectors import OnnxDetector, letterbox
 from checkmate.evaluate import wilson
-from checkmate.ledger import Scan
+from checkmate.ledger import Ledger, Scan
 from checkmate.schema import HAND, PACKAGE, TrackState
 from checkmate.verdict import compare, final_packing_correct, truth_states, verdicts
 
@@ -64,6 +64,7 @@ class DetectorGeometryTest(unittest.TestCase):
         self.assertAlmostEqual(scale, 2 / 3)
         self.assertEqual(pad, (0, 12))
         det = OnnxDetector.__new__(OnnxDetector)
+        det.absorb = 0.0
         det.conf, det.nms_iou = 0.1, 0.6
         # One package at frame pixels (96..288, 54..162) -> input pixels scaled by 2/3 plus pad.
         x0, y0, x1, y1 = 96 * scale, 54 * scale + 12, 288 * scale, 162 * scale + 12
@@ -225,6 +226,201 @@ def _report(events, last_known, reviews=(), status="verified"):
 
 def ev(ms, kind, unit, sku, target, bag=None, **extra):
     return {"ms": ms, "kind": kind, "unit": unit, "sku": sku, "target": target, "bag": bag, **extra}
+
+
+ABSORB_META = (2 / 3, (0, 12), 960, 540)  # letterbox of a 960x540 frame into 384x640
+
+
+def head(boxes):
+    """[(x0, y0, x1, y1, package score, hand score)] in input pixels -> (6, n) head output."""
+    rows = [
+        [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, p, h] for x0, y0, x1, y1, p, h in boxes
+    ]
+    return np.array(rows, np.float32).T
+
+
+def packages(dets):
+    return sorted(
+        (
+            round(d.score, 2),
+            tuple(round(v * s) for v, s in zip(d.box, (960, 540, 960, 540), strict=True)),
+        )
+        for d in dets
+        if d.cls == 0
+    )
+
+
+class AbsorbTest(unittest.TestCase):
+    @staticmethod
+    def adapter(absorb):
+        det = OnnxDetector.__new__(OnnxDetector)
+        det.conf, det.nms_iou, det.absorb = 0.1, 0.6, absorb
+        return det
+
+    def setUp(self):
+        self.off, self.on = self.adapter(0.0), self.adapter(0.25)
+
+    # the pack of the false alarm (s1-missed-scan, 12.0 s), in input pixels
+    WHOLE = (50, 18, 144, 232, 0.43, 0.0)
+    NOTES = (58, 80, 144, 232, 0.61, 0.0)
+    CARD = (50, 18, 130, 116, 0.50, 0.0)
+    OTHER = (134, 60, 182, 234, 0.95, 0.0)  # the roll-on beside it
+
+    def test_today_the_whole_box_is_lost_to_its_parts(self):
+        out = packages(
+            self.off._decode(head([self.WHOLE, self.NOTES, self.CARD, self.OTHER]), ABSORB_META)
+        )
+        self.assertEqual([s for s, _ in out], [0.5, 0.61, 0.95])
+
+    def test_whole_box_absorbs_card_and_notes_which_count_as_a_second_vote(self):
+        out = packages(
+            self.on._decode(head([self.WHOLE, self.NOTES, self.CARD, self.OTHER]), ABSORB_META)
+        )
+        self.assertEqual([s for s, _ in out], [0.78, 0.95])
+        self.assertEqual(out[0][1], (75, 9, 216, 330))  # the whole pack's box, in 960x540 pixels
+
+    def test_a_pack_seen_weakly_whole_and_in_part_can_start_a_track(self):
+        # s1-extra at 9.0 s: the resting pack was found as whole 0.38 and card 0.44
+        whole, card = (403, 246, 506, 373, 0.38, 0.0), (422, 246, 506, 304, 0.44, 0.0)
+        out = packages(self.on._decode(head([whole, card]), ABSORB_META))
+        self.assertEqual(len(out), 1)
+        self.assertGreaterEqual(out[0][0], config.load().tracker.new_track)
+
+    def test_two_products_side_by_side_are_left_alone(self):
+        a, b = (100, 100, 160, 200, 0.9, 0.0), (158, 100, 220, 200, 0.9, 0.0)
+        for det in (self.off, self.on):
+            self.assertEqual(len(packages(det._decode(head([a, b]), ABSORB_META))), 2)
+
+    def test_a_weak_box_around_two_products_absorbs_nothing(self):
+        a, b = (100, 100, 160, 200, 0.9, 0.0), (162, 100, 220, 200, 0.9, 0.0)
+        around = (98, 98, 222, 202, 0.2, 0.0)  # under the 0.25 floor
+        self.assertEqual(len(packages(self.on._decode(head([a, b, around]), ABSORB_META))), 3)
+
+    def test_a_near_duplicate_is_left_to_plain_nms(self):
+        a, twin = (100, 100, 200, 200, 0.5, 0.0), (102, 102, 198, 198, 0.9, 0.0)
+        out = packages(self.on._decode(head([a, twin]), ABSORB_META))
+        self.assertEqual([s for s, _ in out], [0.9])
+        self.assertEqual(out, packages(self.off._decode(head([a, twin]), ABSORB_META)))
+
+    def test_hands_are_never_absorbed(self):
+        hand = (100, 100, 300, 300, 0.0, 0.9)
+        product = (150, 150, 200, 200, 0.9, 0.0)
+        out = self.on._decode(head([hand, product]), ABSORB_META)
+        self.assertEqual(sorted(d.cls for d in out), [0, 1])
+
+    def test_known_cost_a_product_lying_inside_another_box_is_absorbed(self):
+        big, small = (100, 100, 300, 300, 0.9, 0.0), (150, 150, 200, 200, 0.8, 0.0)
+        self.assertEqual(len(packages(self.off._decode(head([big, small]), ABSORB_META))), 2)
+        self.assertEqual(len(packages(self.on._decode(head([big, small]), ABSORB_META))), 1)
+
+
+ST_ZONES = {"A": (0.04, 0.06, 0.46, 0.62), "B": (0.54, 0.06, 0.96, 0.62)}
+ST_PAD = (0.33, 0.65, 0.67, 0.98)
+ON_PAD = (0.45, 0.75, 0.55, 0.85)
+RED, GREEN, BLUE = (0, 0, 255), (0, 255, 0), (255, 0, 0)
+
+
+def st_track(tid, box, cls=PACKAGE, matched=True, score=0.9):
+    return TrackState(tid, box, score, cls, 5, 500, 0, True, matched)
+
+
+def st_frame(patches=()):
+    image = np.full((540, 960, 3), 120, np.uint8)
+    for (x, y, r, b), color in patches:
+        image[int(y * 540) : int(b * 540), int(x * 960) : int(r * 960)] = color
+    return image
+
+
+def by_colour(image, box):
+    """Catalogue stand-in: red = P4, green = P5, blue = P6, read at the centre of the crop."""
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    b, g, r = (int(v) for v in image[int(cy * 540), int(cx * 960)])
+    return np.array([float(r > 200), float(g > 200), float(b > 200)])
+
+
+class StolenTrackTest(unittest.TestCase):
+    def setUp(self):
+        self.binder = Binder(
+            ST_ZONES,
+            ST_PAD,
+            config.load().binding,
+            (by_colour, lambda a, b: float(a @ b)),
+            True,
+            ["P4", "P5", "P6"],
+        )
+        self.ledger = Ledger({"A": ["P1"], "B": ["P4", "P5", "P6"]}, ST_ZONES, 220, 0.80, 2500)
+
+    def play(self, scene, scans, until):
+        state = None
+        for ms in range(0, until, 33):
+            due = [s for at, s in scans.items() if ms - 33 < at <= ms]
+            patches, tracks = scene(ms)
+            observations, issues = self.binder.step(ms, st_frame(patches), tracks, due)
+            state = self.ledger.step(ms, observations, due, issues)
+        return state
+
+    def test_a_stolen_track_is_released_while_it_touches_another_unit(self):
+        # Tray B: green packet (u5) left, red dropper (u4) right. The blue bar (u6) is carried
+        # out of sight and lands between them, its box 37% inside the green packet's box. The
+        # tracker moves the dropper's track 2 onto the bar; the dropper comes back as track 4.
+        green, red, blue = (
+            (0.60, 0.20, 0.72, 0.40),
+            (0.80, 0.20, 0.84, 0.40),
+            (0.69, 0.20, 0.77, 0.40),
+        )
+
+        def scene(ms):
+            patches = [((ON_PAD if ms < 300 else green), GREEN)]
+            tracks = [st_track(1, ON_PAD if ms < 300 else green)]
+            if 600 <= ms < 900:
+                patches.append((ON_PAD, RED))
+                tracks.append(st_track(2, ON_PAD))
+            elif ms >= 900:
+                patches.append((red, RED))
+            if 900 <= ms < 1800:
+                tracks.append(st_track(2, red))
+            if 1200 <= ms < 1500:
+                patches.append((ON_PAD, BLUE))
+                tracks.append(st_track(3, ON_PAD))
+            if ms >= 1800:
+                patches.append((blue, BLUE))
+                tracks += [st_track(2, blue), st_track(4, red)]
+            return patches, tracks
+
+        scans = {0: Scan("u5", "P5", "B"), 600: Scan("u4", "P4", "B"), 1200: Scan("u6", "P6", "B")}
+        state = self.play(scene, scans, 4000)
+        kinds = [r["kind"] for r in self.binder.log]
+        self.assertEqual(self.binder.log[kinds.index("identity_mismatch")]["looks_like"], "P6")
+        self.assertEqual(self.binder.units["u4"].track, 4)
+        self.assertEqual(self.binder.units["u6"].track, 2)
+        self.assertEqual(state["reviews"], [])
+        self.assertEqual(state["contents"]["B"], ["P4", "P5", "P6"])
+        self.assertNotIn("unscanned_item", kinds)
+
+    def test_a_neighbour_reaching_into_the_box_does_not_release_the_track(self):
+        # The green packet is pushed over most of the dropper: the dropper's box now shows green,
+        # but the green packet's unit is on its own track, so nothing was stolen.
+        green, pushed, red = (
+            (0.60, 0.20, 0.72, 0.40),
+            (0.60, 0.20, 0.73, 0.40),
+            (0.70, 0.20, 0.74, 0.40),
+        )
+
+        def scene(ms):
+            box = ON_PAD if ms < 300 else (green if ms < 2000 else pushed)
+            patches, tracks = [], [st_track(1, box)]
+            if ms >= 600:
+                patches.append(((ON_PAD if ms < 900 else red), RED))
+                tracks.append(st_track(2, ON_PAD if ms < 900 else red))
+            patches.append((box, GREEN))  # painted last: it lies on top
+            return patches, tracks
+
+        state = self.play(scene, {0: Scan("u5", "P5", "B"), 600: Scan("u4", "P4", "B")}, 4000)
+        kinds = [r["kind"] for r in self.binder.log]
+        self.assertNotIn("identity_mismatch", kinds)
+        self.assertNotIn("unscanned_item", kinds)
+        self.assertEqual(self.binder.units["u4"].track, 2)
+        self.assertEqual(state["contents"]["B"], ["P4", "P5"])
 
 
 class VerdictTest(unittest.TestCase):

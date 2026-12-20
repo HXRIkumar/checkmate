@@ -1,0 +1,21 @@
+# real-v1 plus the split-pack rule and faster recognition (docs/REAL_RESULTS.md).
+# Chosen on session-1 practice clips only.
+
+[detector]
+# v6 (synthetic + public photos) fine-tuned on 783 real session-1 frames; round r5 has one box
+# per product (split pack labels rebuilt) and the missed products restored. See docs/REAL_RESULTS.md.
+model = "models/checkmate-yolo11n-r5-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1
+# One product, one box: a pack seen as card + notes is merged into the box around both.
+absorb = 0.25
+
+[binding]
+# Identity = which catalogue product a packet looks like: DINOv2-small against one reference
+# photo per product. A packet recognised as its scanned product may be re-linked after the hand
+# hid it; a track that shows another product for 400 ms is let go.
+appearance = "catalog"
+appearance_model = "models/dinov2-small-lean.onnx"  # same numbers as real-v1, less work per crop
+catalog = "private/sku/refs"
+rebind_similarity = 0.80
+verify_similarity = 0.50
