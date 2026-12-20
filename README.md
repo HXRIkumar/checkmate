@@ -14,9 +14,11 @@ camera and answers, for every scanned unit:
 real. Boxes: packets tied to a scan (green ok · red wrong bag · gold check), dotted = hand.</sub>
 
 > [!IMPORTANT]
-> **Status — simulation-validated prototype.** Every accuracy number below comes from
-> procedurally generated clips with exact labels. **No real packing footage has been evaluated
-> yet.** The recording guide, annotation tool and one-command evaluation are ready for it.
+> **Status — decision system validated in simulation; perception measured on real photos.**
+> End-to-end packing accuracy comes from procedurally generated clips with exact labels.
+> The detectors are additionally measured on **real held-out photos** (overhead retail products,
+> hands of unseen people). **No real packing footage has been evaluated yet**; the recording
+> plan, model-assisted labelling and one-command evaluation are ready for it.
 
 ## What it does
 
@@ -59,6 +61,18 @@ Every scanned unit ends in exactly one state, with timestamps and a reason:
   appearance verification against the scan-time crop, Hungarian swap repair among packets
   that overlapped (fired on dev clips with perfect boxes; re-links are checked against ground
   truth in every evaluation).
+- **Real-data detector work on a free T4, every step measured:** six detector versions; real
+  hands of held-out people 69 → 448/502 and real overhead products 672 → 2,816/2,898 (both ~98–99%
+  precision), after diagnosing a context gap and two partial-label shortcuts ("real photo ⇒ no
+  packet", "real packet photo ⇒ no hand") and fixing each with a one-variable ablation.
+- **Architecture study on identical data:** YOLO11n vs YOLO26n (NMS-free family) vs RF-DETR
+  Nano (DINOv2 backbone, Apache 2.0). RF-DETR is the most accurate on real data (hands of unseen
+  people 448 → 494 of 502) but ~25× slower on a laptop, so it serves offline analysis while YOLO
+  runs the 30 fps loop — a measured trade-off, not a default.
+- **Foundation models as teachers, not runtime:** zero-shot Grounding DINO labels new footage
+  (AP50 0.991 products / 0.975 hands on real held-out data, no training); the 2.6M-parameter
+  student cross-checks it, disagreements go first to an offline box-review page, and only
+  reviewed frames are used for fine-tuning ([MODEL.md](docs/MODEL.md), [ANNOTATE.md](docs/ANNOTATE.md)).
 - **Oracle ablation** (ground-truth boxes) separates perception errors from association/decision
   errors — every fix was found by tracing a failure to its layer, on development data only.
 - **Observed vs inferred, explicitly.** A packet hidden inside the hand that carries it is linked
@@ -103,6 +117,44 @@ Protocol, history and failure analysis: [docs/SIMULATED_RESULTS.md](docs/SIMULAT
   same way, which located the problem in association, not detection. Two measured fixes later
   (v1.2, v1.3), each confirmed on a fresh split: 9/12.
 
+## Perception on REAL held-out photos
+
+The packing simulator cannot tell whether a detector works on real images, so every detector
+is also scored on two real benchmarks it never trained on: 400 overhead checkout scenes (2,898
+real products, RPC validation split) and 400 photos of 220 people whose hands never appeared in
+training (502 hands, HaGRID). Same AP50 code for every model (`training/teacher_probe.py`).
+
+| Detector | Size · licence | Real products AP50 · found | Real hands AP50 · found | Mac M4 per frame |
+| --- | --- | ---: | ---: | ---: |
+| v1 (synthetic only) | 2.6M · AGPL | — · 1,758/2,898 | — · 69/502 | 2.9 ms |
+| v5 (+ real hand photos) | 2.6M · AGPL | 0.442 · 672 | 0.970 · 449 | 2.9 ms |
+| v6 (+ real overhead products) | 2.6M · AGPL | 0.992 · 2,816 | 0.962 · 448 | 2.9 ms |
+| YOLO26n, v6 data | 2.4M · AGPL | 0.992 · 2,825 | 0.959 · 448 | 2.7 ms |
+| **RF-DETR Nano, v6 data** | 30M · Apache 2.0 | **0.996 · 2,860** | **0.992 · 494** | 72 ms (CPU) |
+| Grounding DINO base, **zero-shot** | large · Apache 2.0 | 0.991 · — | 0.975 · — | ~2.5 s (MPS) |
+
+"found" = recall at confidence 0.5, IoU 0.5 (precision 98–99% for v6, YOLO26n and RF-DETR).
+Caveats: the RPC scenes are new, but the 200 products and the counter also appear in training;
+RPC is licensed non-commercial (CC BY-NC-SA 4.0), so models trained with it are too.
+RF-DETR's better boxes did **not** give better packing decisions in simulation (6/12 correct
+orders released vs 9-10 for YOLO): the tracker and binder were tuned on YOLO's scores, so
+swapping the detector needs re-tuning — measured, not assumed. Full
+history, including the two partial-label shortcuts that v4 → v6 fixed: [docs/MODEL.md](docs/MODEL.md).
+
+**From new footage to a fine-tuned model without drawing boxes from scratch:**
+
+```mermaid
+flowchart LR
+    R[Recordings<br/>session 1] --> F[Frame sampler<br/>skip near-duplicates]
+    F --> G[Grounding DINO<br/>zero-shot teacher]
+    F --> S[Current student<br/>YOLO / RF-DETR]
+    G --> Q{Agree?}
+    S --> Q
+    Q -- disagree first --> H[Box review page<br/>tools/box_review.html]
+    Q -- agree --> H
+    H --> A[Accepted frames only] --> T[Fine-tune on Colab T4] --> E[Locked evaluation<br/>on session 2]
+```
+
 ## Hardware benchmarks
 
 Detector at 3×384×640, batch 1 (full tables, conditions and caveats:
@@ -144,10 +196,12 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 
 ## Limitations (read before trusting a number)
 
-- **Simulated evidence only.** The detector was trained and tested on synthetic scenes. A probe
-  on real product photos shows the domain gap is real: v1 fires "package" on 99% of real packaging
-  but also on 91–96% of fruit and vegetable photos (see [docs/MODEL.md](docs/MODEL.md)). It must
-  be fine-tuned on real frames before any real-world claim.
+- **Simulated packing, real-photo probes.** Six detector versions were measured on real
+  photos ([MODEL.md](docs/MODEL.md)). The recommended v6 finds 2,816/2,898 real products in
+  held-out overhead checkout scenes (99% precision) and 448/502 real hands of held-out people
+  (98%) — but the products and counter are the ones it trained on, close-up hand-held items are
+  still weak, and v6 weights are non-commercial (RPC licence). The end-to-end packing decision is
+  measured on simulated clips only; real packing footage is needed before any real claim.
 - **One overhead view cannot see depth.** Release is inferred from hand clearance + stillness
   inside the bag opening. Opaque bags that swallow a packet only show the crossing of the opening.
   See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
@@ -170,9 +224,12 @@ scorer), then run `evaluate` on the folder. Models are git-ignored; see
 | `checkmate/` | Library and CLI (`python -m checkmate …`) — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | `configs/default.toml` | Every tunable; its digest is stored in each run |
 | `training/` | Colab T4 training/export/benchmark script, Core ML export, Mac torch benchmarks |
-| `tools/annotator.html` | Offline labelling tool for real recordings |
+| `tools/annotator.html` | Offline event labelling (scans, placements) for real recordings |
+| `tools/box_review.html` | Offline review/correction of machine box labels, disagreement-first |
+| `training/teachers.py`, `autolabel.py`, `apply_review.py` | Zero-shot teachers, auto-labelling, reviewed-set export |
+| `training/*_probe.py` | Real held-out benchmarks (overhead products, hands, grocery photos) |
 | `tests/` | Unit, integration and end-to-end tests (incl. audit replay of a simulated clip) |
-| `docs/` | [Assessment](docs/ASSESSMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Capture](docs/CAPTURE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
+| `docs/` | [Assessment](docs/ASSESSMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Recording plan](docs/RECORDING_PLAN.md) · [Capture](docs/CAPTURE.md) · [Annotate](docs/ANNOTATE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
 | `PROGRESS.md` | Work log, decisions and open questions |
 
 Private recordings, labels, models and results live under `private/`, `data/` and `models/`

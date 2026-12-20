@@ -75,6 +75,23 @@ class DetectorGeometryTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
         np.testing.assert_allclose(out[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-3)
         self.assertEqual(out[0].cls, PACKAGE)
+        # DETR (RF-DETR) layout: normalized cx cy w h per query, logits per class column.
+        from checkmate.detectors import DetrDetector
+
+        detr = DetrDetector.__new__(DetrDetector)
+        detr.conf, detr.class_map = 0.5, (-1, 0, 1)  # column 0 unused, then package, hand
+        boxes = np.array([[0.2, 0.2, 0.2, 0.2], [0.5, 0.5, 0.1, 0.1], [0.7, 0.7, 0.1, 0.1]])
+        logits = np.array([[9.0, 3.0, -3.0], [-9.0, -3.0, 2.0], [-9.0, -4.0, -4.0]])
+        got = detr._decode(boxes, logits)
+        self.assertEqual([(d.cls, round(d.score, 2)) for d in got], [(PACKAGE, 0.95), (HAND, 0.88)])
+        np.testing.assert_allclose(got[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-6)
+        # NMS-free (YOLO26) layout: rows of x0 y0 x1 y1 score class, already final.
+        det.end2end = True
+        rows = np.array([[x0, y0, x1, y1, 0.9, 1], [0, 0, 5, 5, 0.05, 0]], np.float32)
+        out = det._decode(rows, (scale, pad, 960, 540))
+        self.assertEqual(len(out), 1)
+        np.testing.assert_allclose(out[0].box, (0.1, 0.1, 0.3, 0.3), atol=1e-3)
+        self.assertEqual(out[0].cls, HAND)
 
 
 class BindingTest(unittest.TestCase):
@@ -362,6 +379,33 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(w["ci95"], [0.4902, 0.9433])
         self.assertIsNone(wilson(0, 0)["rate"])
         self.assertEqual(wilson(0, 30)["ci95"][0], 0.0)
+
+
+class RealPhotoAugmentationTest(unittest.TestCase):
+    """Mixing real photos labelled for one class must add labelled examples of the other."""
+
+    def test_pasted_packets_avoid_hands_and_pasted_hands_hide_covered_packets(self):
+        import cv2
+
+        from checkmate.synth import paste_hands, paste_packages
+
+        rng = np.random.default_rng(0)
+        photo = np.full((300, 400, 3), 128, np.uint8)
+        hand = (0.0, 0.0, 0.5, 1.0)
+        _, packets = paste_packages(photo, rng, avoid=[hand], count=(3, 3))
+        self.assertTrue(packets)
+        for cls, cx, _, w, _ in packets:
+            self.assertEqual(cls, PACKAGE)
+            self.assertGreaterEqual(cx - w / 2, 0.5 - 1e-6)  # clear of the hand box
+        crop = cv2.imencode(".jpg", np.full((120, 120, 3), 200, np.uint8))[1]
+        tiny, huge = (0.9, 0.9, 0.92, 0.92), (0.0, 0.0, 1.0, 1.0)
+        out, labels = paste_hands(photo, rng, [crop], [tiny, huge], count=(1, 1))
+        self.assertEqual(out.shape, photo.shape)
+        self.assertEqual(sum(c == HAND for c, *_ in labels), 1)
+        # The whole-image packet stays mostly visible; every label is a normalized box.
+        self.assertIn((PACKAGE, 0.5, 0.5, 1.0, 1.0), labels)
+        for _, cx, cy, w, h in labels:
+            self.assertTrue(0 <= cx <= 1 and 0 <= cy <= 1 and 0 < w <= 1 and 0 < h <= 1)
 
 
 MODEL = Path(__file__).resolve().parent.parent / "models" / "checkmate-yolo11n.onnx"

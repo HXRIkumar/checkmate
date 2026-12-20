@@ -114,6 +114,14 @@ def _iou(a, b):
     return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
 
 
+def _detector_kind(cfg, method):
+    """The oracle method uses ground-truth boxes; the learned method keeps the configured
+    learned detector (YOLO "onnx" or "detr"), never the oracle."""
+    if method == "oracle":
+        return "oracle"
+    return "onnx" if cfg.detector.kind == "oracle" else cfg.detector.kind
+
+
 def _inside(box, region):
     """Fraction of a box's area that lies inside a region."""
     x, y, r, b = box
@@ -278,7 +286,7 @@ def run_method(method, clip, out, cfg):
         # re-derived from its stored evidence, so verdict-rule fixes apply to cached runs too.
         report = json.loads((folder / "report.json").read_text())
         if method in ("learned", "oracle"):
-            expected = cfg.replace(detector={"kind": "oracle" if method == "oracle" else "onnx"})
+            expected = cfg.replace(detector={"kind": _detector_kind(cfg, method)})
             if report.get("config_digest") != expected.digest:
                 raise ValueError(
                     f"{folder} was produced with config {report.get('config_digest')}, not "
@@ -299,7 +307,7 @@ def run_method(method, clip, out, cfg):
         result = verdicts(report, {"units": units, "log": []}, plan["orders"])
         (folder / "verdicts.json").write_text(json.dumps(result, indent=2))
         return folder, result
-    kind = "oracle" if method == "oracle" else "onnx"
+    kind = _detector_kind(cfg, method)
     _, result = pipeline.analyse(
         clip["dir"] / "plan.json",
         clip["source"],

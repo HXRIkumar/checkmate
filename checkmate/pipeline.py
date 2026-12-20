@@ -42,8 +42,10 @@ def make_detector(cfg, boxes=None):
         if boxes is None:
             raise ValueError("the oracle detector needs simulated ground-truth boxes")
         return OracleDetector(boxes)
-    from .detectors import OnnxDetector
+    from .detectors import DetrDetector, OnnxDetector
 
+    if d.kind == "detr":
+        return DetrDetector(cfg.model_path(), d.providers, d.conf, threads=d.threads)
     return OnnxDetector(cfg.model_path(), d.providers, d.input, d.conf, d.nms_iou, d.threads)
 
 

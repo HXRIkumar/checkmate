@@ -1,5 +1,7 @@
 # Record CHECKMATE
 
+For the first session, the short checklist is [RECORDING_PLAN.md](RECORDING_PLAN.md).
+
 Start with **one 20–30 second clip**. Save the original phone video as `private/dev/swap-01.mov` or `.mp4`. The boxes and packets are enough. No scanner, scale, printed tags or special app are needed. I can set the regions, mark the simulated scans and run the comparisons from the original.
 
 ## The first take

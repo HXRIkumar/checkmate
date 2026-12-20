@@ -62,3 +62,31 @@ Move both downloads out of `~/Downloads`. Save the labels as `private/dev/<clip>
 ```
 
 Recordings, plans and labels stay under `private/`, which git ignores. Never commit a recording.
+
+## Box labels for the detector (model-assisted)
+
+The annotator above records *events* (scans, placements). Fine-tuning the detector on a new
+station needs *boxes* on frames; nobody should draw those from scratch:
+
+1. **Auto-label** (Colab T4 ~0.6 s/frame, or the Mac's `.vision` env on MPS ~2.5 s/frame):
+
+   ```sh
+   .vision/bin/python training/autolabel.py private/inbox/s1-*.mov --out private/labels/s1 \
+       --teacher gdino --student models/checkmate-yolo11n-v6.onnx --device mps
+   ```
+
+   Grounding DINO (zero-shot, AP50 0.98 on real overhead products) proposes boxes; the v6
+   student runs on the same frames; frames where they disagree are listed first.
+2. **Review** in `tools/box_review.html` (open the file in a browser, then *Open autolabel
+   folder*). Solid boxes are the teacher's; dashed ones are student-only suggestions, one click to
+   accept. Drag to draw, drag corners to resize, `1`/`2` for package/hand, `⌫` delete, `Enter`
+   accept and next. Progress is kept in the browser; *Export review JSON* when done.
+3. **Apply**: only accepted frames become training data.
+
+   ```sh
+   .venv/bin/python training/apply_review.py private/labels/s1 ~/Downloads/review.json \
+       --out private/real-train-s1
+   ```
+
+   Then train with `colab_train.py --extra-train private/real-train-s1` (uploaded to Colab).
+   Session 2 recordings are never auto-labelled for training: they are the held-out test.

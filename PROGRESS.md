@@ -45,17 +45,64 @@ clips. Zero real packing recordings exist yet.
   decision layer, not the detector, had overfit one geometry. Fixed on dev data:
   v1.2 ledger `ambiguous_overlap` 0.80 for per-packet detections (box-corner hypothesis measured
   and refuted first); v1.3 inferred hand-carry continuity (never places or removes; marked).
-- Detector v2 (cut-paste real textures + real distractor negatives): two free-tier sessions were
-  culled while the training process ran detached (kernel idle); third run keeps the kernel busy
-  and is monitored over SSH with a throwaway key in the scratchpad (nothing added to ~/.ssh).
+- **Detector v2** (cut-paste real textures + real distractor negatives): two free-tier sessions
+  were culled while training ran detached (kernel idle); the third kept the kernel busy and
+  finished (25 epochs, 19 min). Real-photo probe: false "package" on fruit/vegetables 91–96% →
+  41%, false "hand" ~93% → ~3%, package sensitivity 99% → 94%. In the frozen v1.3 system on the
+  locked sim-v4 split it matches v1 (10/12 released vs 9/12, 8/8 blocked, 2 wrong decisions each).
+  Recommended for real trials via `configs/mac-coreml-v2.toml`. Colab session stopped.
+- **RESUME.md** names every session, file, tag, model hash and command needed to continue.
+- **Detector v3 (afternoon, at Hari's request: public hand data on Colab).** EgoHands is offline;
+  used the HaGRID 30k sample (CC BY-SA 4.0), split by person: 3,001 hand crops from 1,697 people
+  for training, 400 photos / 502 hands from 220 other people as a real-hand benchmark. Found that
+  v2's real package textures contained real hands (label noise). v3 = real hands + distractors,
+  procedural packages. Real hands: recall 35/502 (v1 69, v2 6), precision 13% (v1 6%, v2 9%);
+  produce photos with a false "package" 7-9% (v1 ~93%, v2 ~41%); real packages detected 59%
+  (v2 94%). Fresh sim-v5 packing split: v1/v2/v3 all block 8/8, release 9/8/8 of 12.
+  Conclusion: synthetic + cut-paste has reached its ceiling; next is fine-tuning on real frames.
+- **Detectors v4/v5 (real hand photos in training).** v4 mixed 3,000 real HaGRID photos of
+  training people (hands labelled): real hands 459/502 at 99% precision, but real packaging
+  detection collapsed to 0.1% — a partial-label shortcut ("real photo ⇒ no packet"). v5 pastes
+  labelled packets onto those photos (one-variable fix): hands 449/502 at 99%, packaging 9.9%,
+  produce false packets ~1%, simulated packing 8/8 blocked, 9/12 released. **v5 recommended**
+  (`configs/mac-coreml-v5.toml`); real packaging still needs real labelled frames.
+- **Real overhead benchmark + detector v6.** New `training/rpc_probe.py` on 400 held-out RPC
+  checkout images (2,898 real products, top-down) exposed v5 at 672/2,898. v6 adds 3,000 RPC
+  test-split images with pasted real hands: **2,816/2,898 at 99% precision, 338/400 images with
+  every product found**, real hands 448/502 (98%), simulated packing 8/8 blocked, 9/12 released.
+  Same products/counter as training (not unseen products); v6 weights non-commercial (RPC
+  CC BY-NC-SA). v6 recommended; v5 kept as the no-NC alternative.
+
+## Evening session (18 Dec, 20:50–)
+- **Recording plan** for tonight: `docs/RECORDING_PLAN.md`, 18 short takes with household items
+  (session 1 develop, session 2 held out), hand-over into `private/inbox/`.
+- **Foundation-model teachers, measured** (`training/teacher_probe.py`, same AP50 code as the
+  students): zero-shot Grounding DINO base reaches AP50 **0.991** on real overhead products and
+  **0.975** on real hands (v6, trained: 0.992 / 0.962); OWLv2 0.976 / 0.900; YOLOE-11L 0.863 /
+  0.490. Too slow for the loop (0.6 s T4, 2.5 s Mac), right for labelling.
+- **Model-assisted labelling**: `training/autolabel.py` (teacher labels, student cross-check,
+  disagreement-first review queue) → `tools/box_review.html` (offline box editor, tested in a
+  browser) → `training/apply_review.py` (only accepted frames become training data) →
+  `training/colab_cell_finetune.py`.
+- **Bug found by looking at the output**: Grounding DINO classes from phrase text gave one packet
+  a package box and a hand box. Fixed with per-token class scores and cross-class suppression;
+  re-measured (0.983 → 0.991, 0.971 → 0.975).
+- **Architecture study in progress** on exactly the v6 data: YOLO26n (NMS-free; decoder added)
+  and RF-DETR Nano (DINOv2 backbone, Apache 2.0).
+- TensorRT skipped: every wheel is 3.8–4.3 GB, over the 2 GB download rule.
 
 ## Next
-1. Record the first real clips (docs/CAPTURE.md) and label them with tools/annotator.html.
-2. Fine-tune the detector on ~200 real frames; re-run the real-photo probe and the evaluation.
+1. Tonight's footage: `prepare` each clip, auto-label session 1, review, fine-tune, then one
+   locked evaluation on session 2 (`python -m checkmate evaluate`).
+2. Finish the architecture comparison; pick the runtime model on real numbers and Mac latency.
 3. Full-stacking handling (a packet completely covered by a later one) and a physical-camera
    run of `checkmate live`.
 
 ## Decisions (and why)
+- **19 Dec: Hari lifted the 2 GB per-file download limit** ("you don't have to follow the 2 GB
+  limit"). TensorRT (3.8 GB wheel) is therefore allowed on the Colab VM from now on.
+- **Commit style:** small, self-contained commits as work happens (each passes lint + tests),
+  pushed to GitHub so the history shows the real progression.
 - **Ledger stays the decision authority.** Causal, audited, tested; the learned path emits the
   same Observation stream so audit/score/render are reused unchanged.
 - **YOLO11n on domain-randomized synthetic data**, because no real footage exists. Ultralytics

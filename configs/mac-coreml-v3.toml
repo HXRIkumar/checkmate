@@ -1,0 +1,7 @@
+# Apple silicon profile with detector v3 (real HaGRID hands + real fruit/vegetable distractors,
+# procedural packages). Identical to mac-coreml.toml except the model file. See docs/MODEL.md.
+
+[detector]
+model = "models/checkmate-yolo11n-v3-static.onnx"
+providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+batch = 1

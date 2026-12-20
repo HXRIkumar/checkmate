@@ -93,16 +93,53 @@ class Product:
     mask: np.ndarray
 
 
-def load_assets(path):
-    """Real photo crops for cut-paste training (see training/make_assets.py). JPEG bytes."""
-    data = np.load(path, allow_pickle=True)
-    return {k: list(data[k]) for k in ("packages", "distractors")}
+def load_assets(*paths):
+    """Real photo crops for cut-paste training, JPEG bytes: "packages" and "distractors" from
+    training/make_assets.py, "hands" from training/make_hand_assets.py. Several files merge."""
+    assets = {}
+    for path in paths:
+        data = np.load(path, allow_pickle=True)
+        for key in data.files:
+            assets.setdefault(key, []).extend(list(data[key]))
+    return assets
 
 
-def _photo(rng, pool, w, h):
+def _hand_photo(frame, ids, photo):
+    """Paste a real hand crop (soft elliptical matte, rotated). Returns its box in pixels."""
+    tex = photo["tex"]
+    h, w = tex.shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    cv2.ellipse(mask, (w // 2, h // 2), (int(w * 0.47), int(h * 0.47)), 0, 0, 360, 255, -1)
+    mask = cv2.GaussianBlur(mask, (0, 0), max(1.5, min(w, h) * 0.06))
+    m, (bw, bh) = _warp(mask, photo["a"], photo["scale"])
+    tex = cv2.warpAffine(tex, m, (bw, bh), flags=cv2.INTER_LINEAR)
+    alpha = cv2.warpAffine(mask, m, (bw, bh), flags=cv2.INTER_LINEAR)
+    x0, y0 = round(photo["x"] - bw / 2), round(photo["y"] - bh / 2)
+    fh, fw = frame.shape[:2]
+    fx0, fy0, fx1, fy1 = max(0, x0), max(0, y0), min(fw, x0 + bw), min(fh, y0 + bh)
+    if fx0 >= fx1 or fy0 >= fy1:
+        return None
+    sl = (slice(fy0 - y0, fy1 - y0), slice(fx0 - x0, fx1 - x0))
+    a = alpha[sl][..., None].astype(np.float32) / 255
+    roi = frame[fy0:fy1, fx0:fx1].astype(np.float32)
+    frame[fy0:fy1, fx0:fx1] = (roi * (1 - a) + tex[sl] * a).astype(np.uint8)
+    solid = alpha[sl] > 127
+    ids[fy0:fy1, fx0:fx1][solid] = HAND_ID
+    ys, xs = np.nonzero(solid)
+    if len(xs) < 50:
+        return None
+    return (
+        float(fx0 + xs.min()),
+        float(fy0 + ys.min()),
+        float(fx0 + xs.max() + 1),
+        float(fy0 + ys.max() + 1),
+    )
+
+
+def _photo(rng, pool, w, h, keep_size=False):
     raw = pool[int(rng.integers(len(pool)))]
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-    return cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA)
+    return image if keep_size else cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA)
 
 
 def catalog(rng, skus, lookalike=None, assets=None):
@@ -113,7 +150,7 @@ def catalog(rng, skus, lookalike=None, assets=None):
     products = {}
     for sku in skus:
         w, h = int(rng.integers(70, 128)), int(rng.integers(52, 96))
-        if assets and rng.random() < 0.5:
+        if assets and assets.get("packages") and rng.random() < 0.5:
             tex = _photo(rng, assets["packages"], w, h)
         else:
             tex = package_texture(rng, w, h)
@@ -291,10 +328,12 @@ def render(look, products, state, rng, extra_noise=True):
         box = _paste(frame, ids, products[it["sku"]], it["x"], it["y"], it["a"], it["z"], n, blur)
         if it.get("label", True):
             drawn.append((n, uid, it["sku"], box))
-    hand_box = None
+    hand_boxes = []
     if state.get("hand"):
         hd = state["hand"]
-        hand_box = _hand(frame, ids, look, hd["x"], hd["y"], hd["grip"], hd["entry"])
+        hand_boxes.append(_hand(frame, ids, look, hd["x"], hd["y"], hd["grip"], hd["entry"]))
+    for photo in state.get("hand_photos", ()):
+        hand_boxes.append(_hand_photo(frame, ids, photo))
     occ = state.get("occluder")
     if occ:
         x, y, r, b = (int(v) for v in occ)
@@ -321,9 +360,10 @@ def render(look, products, state, rng, extra_noise=True):
                 "vis": round(min(1.0, full / area), 3),
             }
         )
-    if hand_box:
-        x, y, r, b = hand_box
-        objects.append({"cls": HAND, "box": [x / fw, y / fh, r / fw, b / fh], "vis": 1.0})
+    for hand_box in hand_boxes:
+        if hand_box:
+            x, y, r, b = hand_box
+            objects.append({"cls": HAND, "box": [x / fw, y / fh, r / fw, b / fh], "vis": 1.0})
     return frame, objects
 
 
@@ -727,6 +767,79 @@ def make_clip(out, name, seed, fps=FPS, split="fixture", layout="fixed"):
 # Detector training stills
 
 
+def paste_packages(image, rng, avoid=(), count=(1, 4)):
+    """Paste labelled procedural packets onto a real photo, away from the given (hand) boxes.
+
+    Used when mixing real photos that carry hand labels only: without labelled packets in real
+    photos, a detector learns "real-looking image => no packet" (measured: detector v4 found 0.1%
+    of real packaged goods). Returns the image and YOLO labels (class 0, cx cy w h normalized).
+    """
+    image = image.copy()
+    h, w = image.shape[:2]
+    ids = np.zeros((h, w), np.uint8)
+    labels = []
+    for _ in range(int(rng.integers(count[0], count[1] + 1))):
+        pw, ph = (
+            int(rng.integers(int(0.12 * w), int(0.3 * w))),
+            int(rng.integers(int(0.08 * h), int(0.2 * h))),
+        )
+        product = Product("P", package_texture(rng, pw, ph), package_mask(rng, pw, ph))
+        for _ in range(20):
+            cx, cy = rng.uniform(0.15 * w, 0.85 * w), rng.uniform(0.15 * h, 0.85 * h)
+            box = (cx - pw * 0.7, cy - ph * 0.7, cx + pw * 0.7, cy + ph * 0.7)
+            clear = all(
+                min(box[2], r * w) <= max(box[0], x * w) or min(box[3], b * h) <= max(box[1], y * h)
+                for x, y, r, b in avoid
+            )
+            if clear:
+                x0, y0, x1, y1 = _paste(
+                    image, ids, product, cx, cy, float(rng.uniform(-40, 40)), 0, 1
+                )
+                labels.append(
+                    (PACKAGE, (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h)
+                )
+                break
+    return image, labels
+
+
+def paste_hands(image, rng, crops, boxes, count=(1, 2), min_visible=0.4):
+    """Paste real hand crops onto a real photo whose packets are labelled (`boxes`, normalized).
+
+    The mirror of `paste_packages`: real packet photos carry no hands, so without this a
+    detector learns "real-looking image => no hand". Hands may cover packets, as they do while
+    packing; a packet left less than `min_visible` visible loses its label. Returns the image and
+    YOLO labels for both classes (class, cx cy w h normalized).
+    """
+    image = image.copy()
+    h, w = image.shape[:2]
+    ids = np.zeros((h, w), np.uint8)
+    labels = []
+    for _ in range(int(rng.integers(count[0], count[1] + 1))):
+        tex = _photo(rng, crops, 0, 0, keep_size=True)
+        photo = {
+            "tex": tex,
+            "x": rng.uniform(0.1 * w, 0.9 * w),
+            "y": rng.uniform(0.1 * h, 0.9 * h),
+            "a": float(rng.uniform(0, 360)),
+            "scale": rng.uniform(0.12, 0.25) * w / max(tex.shape[:2]),
+        }
+        box = _hand_photo(image, ids, photo)
+        if box:
+            x0, y0, x1, y1 = box
+            labels.append(
+                (HAND, (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h)
+            )
+    covered = ids == HAND_ID
+    for x, y, r, b in boxes:
+        sl = (
+            slice(int(y * h), max(int(y * h) + 1, int(b * h))),
+            slice(int(x * w), max(int(x * w) + 1, int(r * w))),
+        )
+        if 1 - covered[sl].mean() >= min_visible:
+            labels.append((PACKAGE, (x + r) / 2, (y + b) / 2, r - x, b - y))
+    return image, labels
+
+
 def random_zones(rng):
     gap = rng.uniform(0.04, 0.12)
     top = rng.uniform(0.03, 0.12)
@@ -809,12 +922,36 @@ def random_still(rng, w=W, h=H, assets=None):
         else:
             hx, hy, grip = rng.uniform(60, w - 60), rng.uniform(60, h - 30), rng.random() < 0.4
         hand = {"x": hx, "y": hy, "grip": grip, "entry": hx + rng.uniform(-150, 150)}
+    hand_photos = []
+    if assets and assets.get("hands"):
+        # Real hands from photos of other people: replace the drawn hand most of the time and
+        # sometimes add a second one, so "hand" is learned from real skin, nails and sleeves.
+        spots = [(hand["x"], hand["y"])] if hand and rng.random() < 0.7 else []
+        if hand and spots:
+            hand = None
+        if rng.random() < 0.35:
+            spots.append((rng.uniform(60, w - 60), rng.uniform(60, h - 30)))
+        for x, y in spots:
+            tex = _photo(rng, assets["hands"], 0, 0, keep_size=True)
+            size = rng.uniform(70, 150)
+            hand_photos.append(
+                {
+                    "tex": tex,
+                    "x": x,
+                    "y": y,
+                    "a": float(rng.uniform(0, 360)),
+                    "scale": size / max(tex.shape[:2]),
+                }
+            )
     occluder = None
     if rng.random() < 0.08:
         ox, oy = rng.uniform(0, w), rng.uniform(0, h)
         occluder = (ox - 90, oy - 70, ox + 90, oy + 70)
     frame, objects = render(
-        look, products, {"items": items, "hand": hand, "occluder": occluder}, rng
+        look,
+        products,
+        {"items": items, "hand": hand, "hand_photos": hand_photos, "occluder": occluder},
+        rng,
     )
     if rng.random() < 0.3:
         k = int(rng.choice([3, 5]))

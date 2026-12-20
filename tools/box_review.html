@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHECKMATE · Box review</title>
+<!-- Offline review of machine labels from training/autolabel.py. Nothing leaves the browser:
+     open the autolabel output folder, fix boxes, export review JSON, then
+     `python training/apply_review.py <folder> <review.json> --out <dataset>`. -->
+<style>
+:root {
+  --bg: #0a0d12; --panel: #10151c; --panel-2: #141a23; --raise: #1a212c; --hover: #1f2733;
+  --line: #212934; --line-2: #2c3644; --text: #e6ebf2; --muted: #8b96a8; --faint: #5b6677;
+  --pkg: #90EDB8; --hand: #FF6B6B; --warn: #FFB454; --sel: #FFC678;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.topbar { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+.topbar h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 650; letter-spacing: .01em; }
+.btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: 12.5px; font-weight: 600; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: #e6ebf2; color: #0a0d12; border-color: #e6ebf2; }
+.btn:disabled { opacity: .4; cursor: default; }
+.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); }
+.seg button { border: 0; background: transparent; padding: 4px 11px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.seg button.on { background: var(--raise); color: var(--text); box-shadow: 0 0 0 1px var(--line-2) inset; }
+.seg .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.spacer { flex: 1; }
+.pill { font-size: 12px; color: var(--muted); }
+.banner { padding: 7px 16px; background: linear-gradient(90deg, rgba(255,180,84,.11), rgba(255,180,84,.02)); border-bottom: 1px solid rgba(255,180,84,.22); color: #f3dcb8; font-size: 12.5px; flex: none; }
+main { flex: 1; display: grid; grid-template-columns: 250px 1fr 230px; min-height: 0; }
+.list { border-right: 1px solid var(--line); overflow: auto; background: var(--panel); }
+.item { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 12px; }
+.item:hover { background: var(--hover); }
+.item.cur { background: var(--raise); box-shadow: 3px 0 0 var(--sel) inset; }
+.item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.item.done .name { color: var(--text); }
+.flag { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: rgba(255,180,84,.16); color: var(--warn); }
+.tick { width: 14px; color: var(--pkg); }
+.stage { position: relative; display: grid; place-items: center; background: #000; min-width: 0; min-height: 0; }
+canvas { max-width: 100%; max-height: 100%; cursor: crosshair; }
+.empty { color: var(--muted); text-align: center; max-width: 420px; line-height: 1.6; }
+.side { border-left: 1px solid var(--line); padding: 14px; background: var(--panel); overflow: auto; font-size: 12px; color: var(--muted); }
+.side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin: 14px 0 6px; }
+.side h2:first-child { margin-top: 0; }
+kbd { font-family: var(--mono); font-size: 11px; padding: 1px 5px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; background: var(--raise); color: var(--text); }
+.keys div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.meta div { padding: 2px 0; }
+input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>CHECKMATE · Box review</h1>
+  <label class="btn" for="folder">Open autolabel folder</label>
+  <input id="folder" type="file" webkitdirectory multiple>
+  <div class="seg" id="classSeg">
+    <button data-cls="0" class="on"><span class="sw" style="background:var(--pkg)"></span>1 Package</button>
+    <button data-cls="1"><span class="sw" style="background:var(--hand)"></span>2 Hand</button>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill mono" id="progress">no folder</span>
+  <button class="btn primary" id="export" disabled>Export review JSON</button>
+</div>
+<div class="banner">Machine labels are provisional. A frame counts as reviewed only when you accept it (<kbd>Enter</kbd>). Frames where teacher and student disagree come first.</div>
+<main>
+  <div class="list" id="list"></div>
+  <div class="stage" id="stage">
+    <div class="empty" id="empty">Open the folder written by <span class="mono">training/autolabel.py</span> (it contains <span class="mono">autolabel.json</span>, <span class="mono">images/</span>, <span class="mono">labels/</span>). Everything stays on this computer.</div>
+    <canvas id="canvas" hidden></canvas>
+  </div>
+  <div class="side">
+    <h2>Frame</h2>
+    <div class="meta mono" id="meta">–</div>
+    <h2>Keys</h2>
+    <div class="keys">
+      <div><span>Draw box</span><span>drag</span></div>
+      <div><span>Select / move</span><span>click / drag</span></div>
+      <div><span>Resize</span><span>drag a corner</span></div>
+      <div><span>Use a suggestion</span><span>click dashed</span></div>
+      <div><span>Class</span><span><kbd>1</kbd> <kbd>2</kbd></span></div>
+      <div><span>Delete box</span><span><kbd>⌫</kbd></span></div>
+      <div><span>Accept, next</span><span><kbd>Enter</kbd></span></div>
+      <div><span>Next / previous</span><span><kbd>→</kbd> <kbd>←</kbd></span></div>
+      <div><span>Next unreviewed</span><span><kbd>F</kbd></span></div>
+      <div><span>Hide suggestions</span><span><kbd>H</kbd></span></div>
+      <div><span>Undo</span><span><kbd>⌘Z</kbd></span></div>
+    </div>
+    <h2>Legend</h2>
+    <div>Solid: teacher label (kept). Dashed: only the student saw it, a suggestion until clicked. Progress is saved in this browser.</div>
+  </div>
+</main>
+<script>
+"use strict";
+const COLORS = ["#90EDB8", "#FF6B6B"], NAMES = ["package", "hand"], HANDLE = 7;
+const $ = (id) => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let files = new Map(), frames = [], cur = -1, cls = 0, sel = -1, image = null, drag = null;
+let showHints = true, storeKey = "", undo = [];
+
+$("folder").addEventListener("change", async (e) => {
+  files = new Map([...e.target.files].map((f) => [f.webkitRelativePath.split("/").slice(1).join("/"), f]));
+  const metaFile = [...files.keys()].find((p) => p.endsWith("autolabel.json"));
+  if (!metaFile) { alert("autolabel.json not found in that folder"); return; }
+  const base = metaFile.slice(0, -"autolabel.json".length);
+  const meta = JSON.parse(await files.get(metaFile).text());
+  storeKey = "cm-review:" + e.target.files[0].webkitRelativePath.split("/")[0] + ":" + meta.teacher;
+  const saved = JSON.parse(localStorage.getItem(storeKey) || "{}");
+  frames = [];
+  for (const f of meta.frames) {
+    const img = files.get(`${base}images/${f.name}.jpg`);
+    if (!img) continue;
+    const boxes = (f.teacher || []).map(([c, s, x0, y0, x1, y1]) => ({ cls: c, score: s, x0, y0, x1, y1 }));
+    const hints = (f.suggestions || []).map(([c, s, x0, y0, x1, y1]) => ({ cls: c, score: s, x0, y0, x1, y1 }));
+    const prior = saved[f.name];
+    frames.push({ meta: f, img, boxes: prior ? prior.boxes : boxes, hints, reviewed: prior ? prior.reviewed : false });
+  }
+  window.reviewMeta = meta;
+  $("empty").hidden = true; canvas.hidden = false; $("export").disabled = false;
+  renderList(); go(Math.max(0, frames.findIndex((f) => !f.reviewed)));
+});
+
+function save() {
+  const out = {};
+  for (const f of frames) out[f.meta.name] = { boxes: f.boxes, reviewed: f.reviewed };
+  localStorage.setItem(storeKey, JSON.stringify(out));
+  const done = frames.filter((f) => f.reviewed).length;
+  $("progress").textContent = `${done} / ${frames.length} reviewed`;
+}
+
+function renderList() {
+  $("list").innerHTML = "";
+  frames.forEach((f, i) => {
+    const d = document.createElement("div");
+    const flags = f.meta.teacher_only + f.meta.student_only;
+    d.className = "item" + (i === cur ? " cur" : "") + (f.reviewed ? " done" : "");
+    d.innerHTML = `<span class="tick">${f.reviewed ? "✓" : ""}</span><span class="name mono">${f.meta.name}</span>` +
+      (flags ? `<span class="flag mono">${flags}</span>` : "");
+    d.onclick = () => go(i);
+    $("list").appendChild(d);
+  });
+  save();
+}
+
+async function go(i) {
+  if (i < 0 || i >= frames.length) return;
+  cur = i; sel = -1; undo = [];
+  image = await createImageBitmap(frames[i].img);
+  canvas.width = image.width; canvas.height = image.height;
+  const m = frames[i].meta;
+  $("meta").innerHTML = `<div>${m.video}</div><div>${(m.ms / 1000).toFixed(1)} s</div>` +
+    `<div>teacher boxes ${m.teacher_boxes}</div><div>teacher only ${m.teacher_only}</div><div>student only ${m.student_only}</div>`;
+  renderList(); draw();
+  $("list").children[i]?.scrollIntoView({ block: "nearest" });
+}
+
+function draw() {
+  if (!image) return;
+  const W = canvas.width, H = canvas.height, f = frames[cur], lw = Math.max(2, W / 500);
+  ctx.drawImage(image, 0, 0);
+  ctx.font = `${Math.max(12, W / 70)}px ui-monospace, Menlo, monospace`;
+  if (showHints) for (const b of f.hints) {
+    ctx.setLineDash([8, 6]); ctx.lineWidth = lw; ctx.strokeStyle = COLORS[b.cls];
+    ctx.strokeRect(b.x0 * W, b.y0 * H, (b.x1 - b.x0) * W, (b.y1 - b.y0) * H);
+  }
+  ctx.setLineDash([]);
+  f.boxes.forEach((b, i) => {
+    ctx.lineWidth = i === sel ? lw * 1.8 : lw;
+    ctx.strokeStyle = i === sel ? "#FFC678" : COLORS[b.cls];
+    ctx.strokeRect(b.x0 * W, b.y0 * H, (b.x1 - b.x0) * W, (b.y1 - b.y0) * H);
+    ctx.fillStyle = ctx.strokeStyle;
+    const label = NAMES[b.cls] + (b.score != null ? " " + b.score.toFixed(2) : "");
+    ctx.fillText(label, b.x0 * W + 4, Math.max(14, b.y0 * H - 5));
+    if (i === sel) for (const [cx, cy] of corners(b)) ctx.fillRect(cx * W - HANDLE, cy * H - HANDLE, HANDLE * 2, HANDLE * 2);
+  });
+  if (f.reviewed) { ctx.fillStyle = "rgba(144,237,184,.9)"; ctx.fillText("✓ reviewed", 10, H - 12); }
+}
+
+const corners = (b) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+const inside = (b, x, y) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+function snapshot() { undo.push(JSON.stringify(frames[cur].boxes)); if (undo.length > 50) undo.shift(); }
+function changed() { frames[cur].reviewed = false; save(); draw(); }
+
+canvas.addEventListener("mousedown", (e) => {
+  const [x, y] = point(e), f = frames[cur], r = canvas.getBoundingClientRect();
+  const tol = (HANDLE * 1.5) / r.width;
+  if (sel >= 0) {
+    const k = corners(f.boxes[sel]).findIndex(([cx, cy]) => Math.abs(cx - x) < tol && Math.abs(cy - y) < tol * r.width / r.height);
+    if (k >= 0) { snapshot(); drag = { mode: "resize", k }; return; }
+  }
+  const hits = f.boxes.map((b, i) => [b, i]).filter(([b]) => inside(b, x, y)).sort((a, b) => area(a[0]) - area(b[0]));
+  if (hits.length) { snapshot(); sel = hits[0][1]; drag = { mode: "move", x, y, b: { ...f.boxes[sel] } }; draw(); return; }
+  const hint = showHints && f.hints.findIndex((b) => inside(b, x, y));
+  if (hint >= 0) {
+    snapshot(); const [b] = f.hints.splice(hint, 1);
+    f.boxes.push({ ...b, score: null }); sel = f.boxes.length - 1; changed(); return;
+  }
+  snapshot(); f.boxes.push({ cls, score: null, x0: x, y0: y, x1: x, y1: y });
+  sel = f.boxes.length - 1; drag = { mode: "draw", x, y }; draw();
+});
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  const [x, y] = point(e).map((v) => Math.min(1, Math.max(0, v))), b = frames[cur].boxes[sel];
+  if (drag.mode === "draw") Object.assign(b, { x0: Math.min(drag.x, x), y0: Math.min(drag.y, y), x1: Math.max(drag.x, x), y1: Math.max(drag.y, y) });
+  if (drag.mode === "move") {
+    const dx = x - drag.x, dy = y - drag.y, o = drag.b;
+    Object.assign(b, { x0: o.x0 + dx, y0: o.y0 + dy, x1: o.x1 + dx, y1: o.y1 + dy });
+  }
+  if (drag.mode === "resize") {
+    const k = drag.k;
+    if (k === 0 || k === 3) b.x0 = x; else b.x1 = x;
+    if (k === 0 || k === 1) b.y0 = y; else b.y1 = y;
+  }
+  draw();
+});
+window.addEventListener("mouseup", () => {
+  if (!drag) return;
+  const b = frames[cur].boxes[sel];
+  [b.x0, b.x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
+  [b.y0, b.y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
+  if ((b.x1 - b.x0) * canvas.width < 4 || (b.y1 - b.y0) * canvas.height < 4) { frames[cur].boxes.splice(sel, 1); sel = -1; undo.pop(); }
+  else if (drag.mode !== "move" || b.x0 !== drag.b.x0 || b.y0 !== drag.b.y0) changed();
+  drag = null; draw();
+});
+
+function setClass(c) {
+  cls = c;
+  document.querySelectorAll("#classSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.cls === c));
+  if (sel >= 0 && frames[cur].boxes[sel].cls !== c) { snapshot(); frames[cur].boxes[sel].cls = c; changed(); }
+}
+document.querySelectorAll("#classSeg button").forEach((b) => (b.onclick = () => setClass(+b.dataset.cls)));
+
+window.addEventListener("keydown", (e) => {
+  if (cur < 0) return;
+  const k = e.key;
+  if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "z") {
+    if (undo.length) { frames[cur].boxes = JSON.parse(undo.pop()); sel = -1; changed(); }
+    e.preventDefault(); return;
+  }
+  if (k === "1" || k === "2") setClass(+k - 1);
+  else if ((k === "Backspace" || k === "Delete") && sel >= 0) { snapshot(); frames[cur].boxes.splice(sel, 1); sel = -1; changed(); }
+  else if (k === "Enter") { frames[cur].reviewed = true; save(); go(Math.min(cur + 1, frames.length - 1)); }
+  else if (k === "ArrowRight" || k === "n") go(cur + 1);
+  else if (k === "ArrowLeft" || k === "p") go(cur - 1);
+  else if (k === "f") { const i = frames.findIndex((f, j) => j > cur && !f.reviewed); go(i >= 0 ? i : frames.findIndex((f) => !f.reviewed)); }
+  else if (k === "h") { showHints = !showHints; draw(); }
+  else if (k === "Escape") { sel = -1; draw(); }
+  else return;
+  e.preventDefault();
+});
+
+$("export").onclick = () => {
+  const out = {
+    teacher: window.reviewMeta.teacher, student: window.reviewMeta.student,
+    exported: new Date().toISOString(),
+    note: "boxes after human review in tools/box_review.html; only frames with reviewed=true are training-ready",
+    frames: Object.fromEntries(frames.map((f) => [f.meta.name, {
+      reviewed: f.reviewed,
+      boxes: f.boxes.map((b) => [b.cls, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, b.x1 - b.x0, b.y1 - b.y0]),
+    }])),
+  };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+  a.download = "review.json"; a.click();
+};
+</script>
+</body>
+</html>
