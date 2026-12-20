@@ -1,6 +1,6 @@
 """Colab cell: fine-tune the chosen detector on reviewed frames from the real station.
 
-Uploads first (see RESUME.md): checkmate/{__init__,synth,schema}.py into /content/checkmate/,
+Uploads first: checkmate/{__init__,synth,schema}.py into /content/checkmate/,
 training/colab_train.py, private/assets/v3-train.npz as /content/assets.npz, the base
 checkpoint as /content/base.pt (e.g. models/checkmate-yolo11n-v6.pt) and the reviewed set from
 training/apply_review.py packed as /content/real.tgz (top folder `real/`). Then

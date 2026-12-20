@@ -16,8 +16,6 @@
 !/configs/
 !/training/
 !/tools/
-!/PROGRESS.md
-!/RESUME.md
 !/Makefile
 /checkmate/*
 !/checkmate/*.py
