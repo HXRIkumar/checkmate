@@ -2,3 +2,6 @@ numpy==2.2.6
 opencv-python-headless==4.12.0.88
 av==16.1.0
 Pillow==12.1.1
+scipy==1.18.1
+onnxruntime==1.32.0
+matplotlib==3.11.2
