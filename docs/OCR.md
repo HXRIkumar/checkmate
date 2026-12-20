@@ -30,7 +30,7 @@ Text gained 15 correct acceptances and lost six on the same known images. It fix
 
 ## Reproduction
 
-The optional experiment requires the Mac's Swift compiler, Apple Vision and Metal. It reads JPEG bytes directly from the local public archive. It writes no text from private footage. Code, calibration, gates, feature arrays, text records, class predictions and [counts](../private/results/06-text/comparison.json) are preserved in [the original experiment folder](../private/results/06-text/). A different OS version can change Vision's readings.
+The optional experiment requires the Mac's Swift compiler, Apple Vision and Metal. It reads JPEG bytes directly from the local public archive. It writes no text from private footage. Code, calibration, gates, feature arrays, text records, class predictions and counts (kept locally) are preserved in the original experiment folder (kept locally). A different OS version can change Vision's readings.
 
 ```sh
 swiftc -module-cache-path private/swift-cache -O checkmate/ReadPrint.swift -o private/read-print

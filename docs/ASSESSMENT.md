@@ -1,5 +1,7 @@
 # Technical assessment and Stage 1 plan (18 Dec 2026)
 
+> **Kept as written on 18 Dec 2026, before any real recording existed. Real-footage results came later: [REAL_RESULTS.md](REAL_RESULTS.md).**
+
 ## 1. What existed before tonight
 
 A careful, causal, auditable **classical** baseline: background subtraction + SIFT print matching
@@ -51,7 +53,7 @@ the oracle ablation so decision errors and perception errors are never confused.
 | 2 PM | Fix the top dev failure mode; freeze config + model hash | One commit tagged `stage1-frozen` |
 | 3 | Run once on the locked holdout; write failure analysis | Report with counts, intervals, failures |
 
-## 6. What to record and label (from Hari)
+## 6. What to record and label
 
 - Phone overhead (landscape, 30 fps, fixed mount), two open containers labelled A and B, a marked
   scan pad, 3–6 distinct packets incl. one lookalike pair, two short order lists.
