@@ -1,6 +1,6 @@
 # Real footage: recordings, labels and the locked test
 
-The real recordings Hari made for CHECKMATE (19 Dec 2026), how they were labelled, and the rules
+The real recordings I made for CHECKMATE (19 Dec 2026), how they were labelled, and the rules
 that keep the test session honest. Recordings stay in `private/` (git-ignored); this page and
 the label hashes below are public.
 
@@ -44,7 +44,7 @@ white bottle, the hardest product to see.
   times are never rounded late.
 - **Scan feed**: the labelled scan times stand in for the point-of-sale log (time + SKU only;
   the order a SKU belongs to comes from the order list), written by `tools/write_labels.py`.
-- **Who labelled**: Claude (an AI) from the video frames. The test session is labelled twice,
+- **Who labelled**: an AI model, from the video frames. The test session is labelled twice,
   independently (the second pass by a separate agent with the same protocol and no access to
   the first); differences are resolved by re-inspecting the frames. No person has reviewed
   them yet, so they carry `label_source: provisional`. Spot-check any clip with
