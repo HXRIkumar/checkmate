@@ -2,93 +2,51 @@
 
 # CHECKMATE
 
-**A scan proves an item was picked. Nothing proves it went into the right customer's bag.**<br>
-CHECKMATE is an overhead camera that does.
+**A camera above the packing table that spots an item going into the wrong customer's bag.**
 
-[![tests](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml/badge.svg)](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml)
-![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
-![ONNX Runtime](https://img.shields.io/badge/runtime-ONNX-005CED?logo=onnx&logoColor=white)
-[![MIT licence](https://img.shields.io/badge/licence-MIT-2ea44f)](LICENSE)
+<!-- TOP PICTURE: to change the look, replace docs/assets/hero.gif and keep the name. The first frame must work as a still. -->
+<img src="docs/assets/hero.gif" width="620" alt="A packer puts sticky notes into box B. An alarm says: wrong box, move the sticky notes from B to A. The packer moves two items back, and the screen says both orders are right.">
 
-[Results](#results-on-real-footage) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Limitations](#limitations-read-before-trusting-a-number) · [The problem](docs/PROBLEM.md)
-
-<img src="docs/assets/demo-real.gif" width="800" alt="Real test clip: two products go into the wrong boxes, the alarm names them, and both fixes are verified">
-
-<sub>Real footage the system never trained on. Two products go into the wrong boxes; CHECKMATE names each one, says where it belongs, and confirms the fix.</sub>
+<sub>Real footage from my packing table, shortened. The system never trained on it. The two orders and the scans were set up for the test.</sub>
 
 </div>
 
-## The problem
+A packer fills two orders at once. Every barcode is scanned, but one packet lands in the neighbour's bag. The scanner
+sees nothing wrong, so the mistake ships and two customers are unhappy. **CHECKMATE sees it happen, says what to move
+and where, and checks that it was fixed.**
 
-A packer fills two orders at once. Every barcode is scanned correctly, but one packet lands in the
-neighbour's bag. The scan counts still match, so the mistake ships: one customer is missing an item
-and another has a stranger's.
+- **It catches what a scanner can't.** It caught all 3 items put in the wrong box. Counting scans caught none.
+- **It speaks up in time.** The alarm usually comes in under half a second, so the packer can fix it before sealing.
+- **It holds up on new footage.** It got 28 of 31 items right on video it had never seen, and held back one good order by mistake.
+
+<div align="center">
+
+**[▶ Watch the demo](#watch-the-demo)** &nbsp; · &nbsp; **[Try it](#try-it)**
+
+</div>
+
+## Watch the demo
+
+<!-- DEMO VIDEO: put the new video here when it is ready, and point the "Watch the demo" link at it. -->
+
+The same test with the full screen: what the camera sees, what each order needs, and what the packer is told.
+
+<img src="docs/assets/demo-real.gif" width="800" alt="Real test clip: two products go into the wrong boxes, the alarm names them, and both fixes are verified">
+
+---
+
+# For engineers
+
+[![tests](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml/badge.svg)](https://github.com/HXRIkumar/checkmate/actions/workflows/tests.yml)
+
+[How it works](#how-it-works) · [Try it](#try-it) · [Full results](#full-results) · [Limits](#limits) · [Why it matters, with sources](docs/PROBLEM.md)
+
+## How it works
 
 CHECKMATE watches the packing table and answers one question for every scanned item:
 
 > *Did this product visibly end up in the box its order expects, and if not, was the mistake
 > visibly corrected before sealing?*
-
-Why this matters in quick commerce, with sources: [docs/PROBLEM.md](docs/PROBLEM.md).
-
-## What it catches
-
-| Item in the wrong box | Item nobody scanned |
-| :---: | :---: |
-| <img src="docs/assets/demo-wrong-box.gif" width="400" alt="Body mist is placed in box B and the system says: move body mist from B to A"> | <img src="docs/assets/demo-unscanned.gif" width="400" alt="A sweet box that was never scanned is placed in box B and the system says: check before sealing"> |
-| "Move Body mist from B to A" | "Possible unscanned item in B" |
-
-<details>
-<summary><b>Six key moments, including two it got wrong</b></summary>
-<br>
-
-![Four catches and two mistakes on the test clips](docs/assets/key-moments.jpg)
-
-Frames from the current version (real-v2) on the test clips. The two mistakes are false "unscanned
-item" alarms: a tilted pack of sticky notes detected in two parts, and a milk biscuit packet the
-system lost sight of.
-
-</details>
-
-## Results on real footage
-
-Locked test: 6 clips, 31 items, run once on a system frozen beforehand ([full report](docs/REAL_RESULTS.md)).
-Scan counting is the baseline; "before" is this project's own system when it was tuned only in simulation.
-
-| 6 test clips, 31 items | Scan counts only | Before (simulator-tuned) | **CHECKMATE** |
-| --- | ---: | ---: | ---: |
-| Items decided correctly | 27/31 | 1/31 | **28/31** |
-| Products in the wrong box, caught | 0/3 | 0/3 | **3/3** |
-| Corrections recognised and verified | 0/2 | 0/2 | **2/2** |
-| Wrongly packed clips blocked | 1/3 | 3/3 ¹ | **3/3** |
-| Correctly packed clips released | 3/3 | 0/3 | **2/3** |
-| Clean orders with a wrong-box alarm | - | 0/5 | **0/5** |
-| Product on the scan pad named correctly (1 photo each) | - | - | **30/30** |
-| Alarm after the mistake (median) | - | - | **433 ms** |
-
-¹ it blocked every clip, right or wrong.
-
-> [!IMPORTANT]
-> This is one table, one packer, seven products and six test clips. It shows the approach works on
-> this station, not that it works in every store. The labels were made by AI (two independent passes
-> agreed on all 65 test events) and no person has reviewed them yet.
-
-**How the test was kept honest.** The phone was taken down and re-mounted for the test session. Its
-labels were written twice, independently, and their hashes committed
-[before any model saw those clips](docs/REAL_FOOTAGE.md). Design decisions used the practice clips only.
-
-**The current version, real-v2,** also fixes the errors left on the practice clips and runs at 42.8 fps
-instead of 29.3. A second look at the same test clips gave 30/31, but those clips were no longer unseen,
-so 28/31 stays the result to quote.
-
-### From 0 to 55
-
-The simulator-tuned system got 0 of 55 items right on the first real practice clips. Each step below
-came from tracing a wrong decision back to its cause.
-
-<img src="docs/assets/progress.png" width="800" alt="Practice items decided correctly after each step: 0, 11, 24, 29, 48, 53, 54, 55 of 55">
-
-## How it works
 
 ```mermaid
 flowchart LR
@@ -109,46 +67,32 @@ Every scanned item ends in exactly one state, with timestamps and a reason:
 | State | Meaning |
 | --- | --- |
 | `VERIFIED_CORRECT` | Seen released into its own box, still there |
-| `CONFIRMED_WRONG_PLACEMENT` | Seen released into the other box — the alarm stays open |
+| `CONFIRMED_WRONG_PLACEMENT` | Seen released into the other box, and the alarm stays open |
 | `WRONG_THEN_CORRECTED` | The mistake **and** its fix were both seen; the error stays in the audit trail |
 | `UNSCANNED_ITEM` | A product settled in a box with no scan behind it (named from the catalogue) |
 | `SCAN_NOT_ASSOCIATED` | A scan that could not be tied to exactly one product |
-| `UNCERTAIN` | The camera did not see enough — **never forced into right or wrong** |
+| `UNCERTAIN` | The camera did not see enough, and it is **never forced into right or wrong** |
 
-## Quick start
+### What it catches
 
-Runs on a fresh clone, with no camera, model or download beyond the Python packages:
-
-```sh
-git clone https://github.com/HXRIkumar/checkmate.git && cd checkmate
-uv venv --python 3.12 .venv
-uv pip install -r requirements-dev.txt
-.venv/bin/python -m checkmate demo --out private/demo-run   # simulated clip → audited run → evidence video
-.venv/bin/python -m unittest discover -s tests              # 86 tests
-```
+| Item in the wrong box | Item nobody scanned |
+| :---: | :---: |
+| <img src="docs/assets/demo-wrong-box.gif" width="400" alt="Body mist is placed in box B and the system says: move body mist from B to A"> | <img src="docs/assets/demo-unscanned.gif" width="400" alt="A sweet box that was never scanned is placed in box B and the system says: check before sealing"> |
+| "Move Body mist from B to A" | "Possible unscanned item in B" |
 
 <details>
-<summary><b>With your own footage</b></summary>
+<summary><b>Six key moments, including two it got wrong</b></summary>
 <br>
 
-Recordings and trained models are not in this repository, so these need your own:
+![Four catches and two mistakes on the test clips](docs/assets/key-moments.jpg)
 
-```sh
-.venv/bin/python -m checkmate evaluate private/dev --split dev \
-    --methods scan-only,learned --config configs/real-v2.toml --out private/results/my-run
-.venv/bin/python -m checkmate audit private/results/my-run/runs/learned/CLIP --source CLIP.mp4
-.venv/bin/python -m checkmate render private/results/my-run/runs/learned/CLIP CLIP.mp4 \
-    --products configs/products.json --out evidence.mp4
-.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v2.toml   # camera
-```
-
-Record by [docs/RECORDING_PLAN.md](docs/RECORDING_PLAN.md), ingest with `tools/ingest_footage.py`,
-label events with [`tools/annotator.html`](docs/ANNOTATE.md), and put one photo per product in the
-catalogue folder. Every training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
+Frames from the current version (real-v2) on the test clips. The two mistakes are false "unscanned
+item" alarms: a tilted pack of sticky notes detected in two parts, and a milk biscuit packet the
+system lost sight of.
 
 </details>
 
-## Engineering highlights
+### Engineering highlights
 
 - **One causal, audited decision core.** Simulated and real runs, classical and learned trackers
   all feed the same ledger; `audit` replays every decision from the stored evidence, and every
@@ -246,7 +190,78 @@ clips, which is why the real-footage work above exists. Details:
 
 </details>
 
-## Limitations (read before trusting a number)
+## Try it
+
+Runs on a fresh clone, with no camera, model or download beyond the Python packages:
+
+```sh
+git clone https://github.com/HXRIkumar/checkmate.git && cd checkmate
+uv venv --python 3.12 .venv
+uv pip install -r requirements-dev.txt
+.venv/bin/python -m checkmate demo --out private/demo-run   # simulated clip → audited run → evidence video
+.venv/bin/python -m unittest discover -s tests              # 86 tests
+```
+
+<details>
+<summary><b>With your own footage</b></summary>
+<br>
+
+Recordings and trained models are not in this repository, so these need your own:
+
+```sh
+.venv/bin/python -m checkmate evaluate private/dev --split dev \
+    --methods scan-only,learned --config configs/real-v2.toml --out private/results/my-run
+.venv/bin/python -m checkmate audit private/results/my-run/runs/learned/CLIP --source CLIP.mp4
+.venv/bin/python -m checkmate render private/results/my-run/runs/learned/CLIP CLIP.mp4 \
+    --products configs/products.json --out evidence.mp4
+.venv/bin/python -m checkmate live PLAN.json --source 0 --config configs/real-v2.toml   # camera
+```
+
+Record by [docs/RECORDING_PLAN.md](docs/RECORDING_PLAN.md), ingest with `tools/ingest_footage.py`,
+label events with [`tools/annotator.html`](docs/ANNOTATE.md), and put one photo per product in the
+catalogue folder. Every training step is scripted for a free Colab T4 or a Mac GPU (`training/`).
+
+</details>
+
+## Full results
+
+Locked test: 6 clips, 31 items, run once on a system frozen beforehand ([full report](docs/REAL_RESULTS.md)).
+Scan counting is the baseline; "before" is this project's own system when it was tuned only in simulation.
+
+| 6 test clips, 31 items | Scan counts only | Before (simulator-tuned) | **CHECKMATE** |
+| --- | ---: | ---: | ---: |
+| Items decided correctly | 27/31 | 1/31 | **28/31** |
+| Products in the wrong box, caught | 0/3 | 0/3 | **3/3** |
+| Corrections recognised and verified | 0/2 | 0/2 | **2/2** |
+| Wrongly packed clips blocked | 1/3 | 3/3 ¹ | **3/3** |
+| Correctly packed clips released | 3/3 | 0/3 | **2/3** |
+| Clean orders with a wrong-box alarm | - | 0/5 | **0/5** |
+| Product on the scan pad named correctly (1 photo each) | - | - | **30/30** |
+| Alarm after the mistake (median) | - | - | **433 ms** |
+
+¹ it blocked every clip, right or wrong.
+
+> [!IMPORTANT]
+> This is one table, one packer, seven products and six test clips. It shows the approach works on
+> this station, not that it works in every store. The labels were made by AI (two independent passes
+> agreed on all 65 test events) and no person has reviewed them yet.
+
+**How the test was kept honest.** The phone was taken down and re-mounted for the test session. Its
+labels were written twice, independently, and their hashes committed
+[before any model saw those clips](docs/REAL_FOOTAGE.md). Design decisions used the practice clips only.
+
+**The current version, real-v2,** also fixes the errors left on the practice clips and runs at 42.8 fps
+instead of 29.3. A second look at the same test clips gave 30/31, but those clips were no longer unseen,
+so 28/31 stays the result to quote.
+
+### From 0 to 55 on the practice clips
+
+The simulator-tuned system got 0 of 55 items right on the first real practice clips. Each step below
+came from tracing a wrong decision back to its cause.
+
+<img src="docs/assets/progress.png" width="800" alt="Practice items decided correctly after each step: 0, 11, 24, 29, 48, 53, 54, 55 of 55">
+
+## Limits
 
 - **One station.** One table, one packer, seven products, one camera position per session, 6
   test clips. The system is fine-tuned for this camera; another store needs its own practice
@@ -283,7 +298,7 @@ clips, which is why the real-footage work above exists. Details:
 | `training/train_real.py`, `real_ap.py`, `sku_probe.py` | Fine-tuning and scoring on real frames |
 | `training/*_probe.py`, `bench_*.py` | Public-photo benchmarks and hardware benchmarks |
 | `tests/` | Unit, integration and end-to-end tests (incl. audit replay of a simulated clip) |
-| `docs/` | [Real results](docs/REAL_RESULTS.md) · [Real footage protocol](docs/REAL_FOOTAGE.md) · [Assessment](docs/ASSESSMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Recording plan](docs/RECORDING_PLAN.md) · [Annotate](docs/ANNOTATE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
+| `docs/` | [Real results](docs/REAL_RESULTS.md) · [Real footage protocol](docs/REAL_FOOTAGE.md) · [Architecture](docs/ARCHITECTURE.md) · [Observability](docs/OBSERVABILITY.md) · [Model](docs/MODEL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Simulated results](docs/SIMULATED_RESULTS.md) · [Recording plan](docs/RECORDING_PLAN.md) · [Annotate](docs/ANNOTATE.md) · [Evaluate](docs/EVALUATE.md) · [Classical baseline](docs/BASELINE.md) |
 
 </details>
 

@@ -1,6 +1,6 @@
 # Real-footage results (19 Dec 2026)
 
-Every number here is on **REAL** recordings from Hari's station camera (docs/REAL_FOOTAGE.md).
+Every number here is on **REAL** recordings from my station camera (docs/REAL_FOOTAGE.md).
 Session 1 (12 clips) is development: training, tuning and every design decision. Session 2 (6
 clips, phone taken down and re-mounted) is the locked test: labelled twice independently, the
 labels committed first, and run once with the frozen system (`tools/run_locked_test.sh`).
